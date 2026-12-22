@@ -77,6 +77,9 @@ namespace SpatialTheater
         public float lastPosition = 0f;            // resume position (s)
         public bool loudnessNormalize = true;   // v37.3: replay-gain style loudness normalization
         public float sleepMinutes = 0f;            // sleep timer selection (0 = off), persisted as preference
+        public float transPosX = 2.38f, transPosY = 0.30f, transPosZ = 1.85f;
+        public float queuePosX = 0.05f, queuePosY = 1.30f, queuePosZ = 1.85f;
+        public float presetPosX = 0.05f, presetPosY = 0.72f, presetPosZ = 1.85f;
         public TunePreset[] tunePresets = new TunePreset[3];
         public CameraPreset[] camPresets = new CameraPreset[3];
     }

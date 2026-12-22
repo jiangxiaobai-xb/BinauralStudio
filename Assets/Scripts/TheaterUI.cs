@@ -156,7 +156,7 @@ namespace SpatialTheater
         const float BassH = 64f;
 
         const string HintKeys = "空格 播放/暂停 · R 重播 · ←/→ ±5s · [ ] 选通道 · -/= ±1dB · M 主静音";
-        const string HintKeys2 = "Z/X 距离感 · Q/E EQ ±1dB · 1-8 静音 · O 打开文件 · V 桌面/VR · ESC 鼠标 · 延迟自动对齐最远声道 ±0.5ms 微调";
+        const string HintKeys2 = "H 隐藏面板 · Z/X 距离感 · Q/E EQ ±1dB · 1-8 静音 · O 打开文件 · V 桌面/VR · ESC 鼠标 · 延迟自动对齐最远声道 ±0.5ms 微调";
 
         static readonly string[] Exts =
         {
@@ -413,15 +413,33 @@ namespace SpatialTheater
         }
 
         /// <summary>Standalone 12-band full-range equalizer panel (20 Hz .. 16 kHz, two columns of six).</summary>
+        void AddDragHandle(RectTransform root, Canvas canvas, float w, float h, float x = 0f)
+        {
+            var go = new GameObject("DragHandle", typeof(RectTransform));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(root, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(x, 0f);
+            rt.sizeDelta = new Vector2(w, h);
+            var img = go.AddComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.02f);
+            img.raycastTarget = true;
+            var pd = go.AddComponent<PanelDrag>();
+            pd.ui = this; pd.target = canvas;
+        }
+
         /// <summary>v37: standalone transport panel (prev / play-pause / stop / next / loop / A-B / sleep).</summary>
         void BuildTransportPanel()
         {
             const float W = 930f, H = 182f;
+            SettingsData pst = SettingsStore.Current;
             transportCanvas = UiKit.WorldCanvas("TransportCanvas",
-                new Vector3(2.38f, 0.30f, 1.85f), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+                new Vector3(pst.transPosX, pst.transPosY, pst.transPosZ), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
             var root = (RectTransform)transportCanvas.transform;
             var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
             bg.raycastTarget = true;
+            AddDragHandle(root, transportCanvas, W, 28f);
 
             UiKit.Label(root, "Title", "播放控制  TRANSPORT", 12, 18, 6, 240, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
             trTimeText = UiKit.Label(root, "Time", "0:00 / 0:00", 12, 560, 6, 184, 22, UiKit.TextFaint, TextAnchor.MiddleRight);
@@ -463,11 +481,13 @@ namespace SpatialTheater
         void BuildPresetPanel()
         {
             const float W = 560f, H = 176f;
-            presetCanvas = UiKit.WorldCanvas("PresetCanvas", new Vector3(0.05f, 0.72f, 1.85f),
+            SettingsData pst = SettingsStore.Current;
+            presetCanvas = UiKit.WorldCanvas("PresetCanvas", new Vector3(pst.presetPosX, pst.presetPosY, pst.presetPosZ),
                 Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
             var root = (RectTransform)presetCanvas.transform;
             var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
             bg.raycastTarget = true;
+            AddDragHandle(root, presetCanvas, W - 90f, 30f);
             UiKit.Label(root, "Title", "预设  PRESETS", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
             UiKit.Button(root, "PClose", "关闭", 12, W - 84, 2, 68, 28, OnPresetClicked);
             UiKit.Label(root, "TL", "调音", 13, 16, 40, 60, 30, UiKit.TextDim);
@@ -495,11 +515,13 @@ namespace SpatialTheater
         void BuildQueuePanel()
         {
             const float W = 560f, H = 430f;
-            queueCanvas = UiKit.WorldCanvas("QueueCanvas", new Vector3(0.05f, 1.30f, 1.85f),
+            SettingsData pst = SettingsStore.Current;
+            queueCanvas = UiKit.WorldCanvas("QueueCanvas", new Vector3(pst.queuePosX, pst.queuePosY, pst.queuePosZ),
                 Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
             var root = (RectTransform)queueCanvas.transform;
             var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
             bg.raycastTarget = true;
+            AddDragHandle(root, queueCanvas, W - 90f, 30f);
             UiKit.Label(root, "Title", "播放队列  QUEUE", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
             UiKit.Button(root, "QClose", "关闭", 12, W - 84, 2, 68, 28, OnQueueClicked);
 
@@ -1240,6 +1262,12 @@ namespace SpatialTheater
                 crossCanvas.transform.position = new Vector3(st.crossPosX, st.crossPosY, st.crossPosZ);
             if (eqCanvas != null)
                 eqCanvas.transform.position = new Vector3(st.eqPosX, st.eqPosY, st.eqPosZ);
+            if (transportCanvas != null)
+                transportCanvas.transform.position = new Vector3(st.transPosX, st.transPosY, st.transPosZ);
+            if (queueCanvas != null)
+                queueCanvas.transform.position = new Vector3(st.queuePosX, st.queuePosY, st.queuePosZ);
+            if (presetCanvas != null)
+                presetCanvas.transform.position = new Vector3(st.presetPosX, st.presetPosY, st.presetPosZ);
         }
 
         /// <summary>Tab: fly the panel to float in front of the camera; press again to return.</summary>
@@ -1319,6 +1347,24 @@ namespace SpatialTheater
                 Debug.Log(string.Format("[ST][UI] crossover panel moved pos=({0:F2},{1:F2},{2:F2})", cp.x, cp.y, cp.z));
                 dragCanvas = null;
                 return;
+            }
+            if (dragCanvas == transportCanvas)
+            {
+                Vector3 p = transportCanvas.transform.position; SettingsData sd = SettingsStore.Current;
+                sd.transPosX = p.x; sd.transPosY = p.y; sd.transPosZ = p.z; SettingsStore.MarkDirty();
+                dragCanvas = null; return;
+            }
+            if (dragCanvas == queueCanvas)
+            {
+                Vector3 p = queueCanvas.transform.position; SettingsData sd = SettingsStore.Current;
+                sd.queuePosX = p.x; sd.queuePosY = p.y; sd.queuePosZ = p.z; SettingsStore.MarkDirty();
+                dragCanvas = null; return;
+            }
+            if (dragCanvas == presetCanvas)
+            {
+                Vector3 p = presetCanvas.transform.position; SettingsData sd = SettingsStore.Current;
+                sd.presetPosX = p.x; sd.presetPosY = p.y; sd.presetPosZ = p.z; SettingsStore.MarkDirty();
+                dragCanvas = null; return;
             }
             if (dragCanvas == eqCanvas)
             {

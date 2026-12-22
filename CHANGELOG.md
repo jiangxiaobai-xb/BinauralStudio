@@ -1,5 +1,9 @@
 # Changelog
 
+## v37.4 — Draggable transport/queue/preset panels
+- TRANSPORT, QUEUE and PRESETS panels can now be dragged by their title bar; positions persist in settings.
+- QUEUE panel reopens with the 队列 button on TRANSPORT; H toggles all panels.
+
 ## v37.3 — Drop, subtitles, metadata, test signal, loudness normalization
 - Drag a media file/folder/.m3u onto the window to play (Windows WM_DROPFILES).
 - Sidecar `.srt` subtitles (same basename as media) rendered on the screen.
