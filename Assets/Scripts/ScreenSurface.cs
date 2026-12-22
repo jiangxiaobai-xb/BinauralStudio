@@ -11,6 +11,8 @@ namespace SpatialTheater
         public VideoSurface video;
         public Renderer screenRenderer;
         TextMesh title, note, subtitle;
+        bool subtitleActive;
+        public bool hidePlaceholder;
         Material screenMat;
 
         public void Build(Transform parent, int rtWidth, int rtHeight)
@@ -67,6 +69,7 @@ namespace SpatialTheater
         {
             if (subtitle == null) return;
             bool on = !string.IsNullOrEmpty(text);
+            subtitleActive = on;
             if (subtitle.gameObject.activeSelf != on) subtitle.gameObject.SetActive(on);
             if (on) subtitle.text = text;
         }
@@ -80,8 +83,9 @@ namespace SpatialTheater
         void Update()
         {
             bool hasVideo = video != null && video.Opened && video.IsPrepared;
-            if (title != null && title.gameObject.activeSelf != !hasVideo) title.gameObject.SetActive(!hasVideo);
-            if (note != null && note.gameObject.activeSelf != !hasVideo) note.gameObject.SetActive(!hasVideo);
+            bool showPlaceholder = !hasVideo && !hidePlaceholder && !subtitleActive;
+            if (title != null && title.gameObject.activeSelf != showPlaceholder) title.gameObject.SetActive(showPlaceholder);
+            if (note != null && note.gameObject.activeSelf != showPlaceholder) note.gameObject.SetActive(showPlaceholder);
         }
     }
 }

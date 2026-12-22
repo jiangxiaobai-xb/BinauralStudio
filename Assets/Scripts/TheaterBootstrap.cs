@@ -1060,6 +1060,7 @@ namespace SpatialTheater
             SettingsStore.Tick();
             UpdateTransport();
             UpdateSubtitle();
+            if (screen != null) screen.hidePlaceholder = (lyrics != null && lyrics.Visible);
             if (screen == null || screen.video == null || engine == null) return;
             VideoSurface v = screen.video;
             syncCooldown -= Time.unscaledDeltaTime;
