@@ -167,6 +167,11 @@ namespace SpatialTheater
         long pos;
         int epoch;
         double smoothMs;
+        // One-block input delay: the LFE bass sum is written by the other voices' previous
+        // callback block, so every channel delays its own signal by one block. That keeps the
+        // LFE's own track aligned with the bass sum AND keeps all channels sample-aligned.
+        float[] inDelay;
+        float[] scratch;
 
         void OnAudioFilterRead(float[] data, int channels)
         {
@@ -178,6 +183,12 @@ namespace SpatialTheater
             lastBlock = nframes;
             frames += nframes;
             if (epoch != eng.bassEpoch) { epoch = eng.bassEpoch; pos = 0; takeHit = takeMiss = 0; smoothMs = 0; }
+            // ---- uniform one-block input delay (LFE latency compensation)
+            if (inDelay == null || inDelay.Length != data.Length) inDelay = new float[data.Length];
+            if (scratch == null || scratch.Length != data.Length) scratch = new float[data.Length];
+            Array.Copy(data, scratch, data.Length);
+            Array.Copy(inDelay, data, data.Length);
+            Array.Copy(scratch, inDelay, data.Length);
             bool bassOn = eng.BassActive;
             double sr = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : StreamingPcm.SampleRate;
             // With "force all channels" on, duplicated/upmixed satellites must not also blast the

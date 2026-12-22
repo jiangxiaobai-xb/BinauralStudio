@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,10 +27,59 @@ namespace SpatialTheater
     {
         const string CacheVersion = "v4-pcmf32";
         public const int SampleRate = 48000;
+        /// <summary>Default disk budget for decoded PCM caches (oldest entries are evicted beyond this).</summary>
+        public const long CacheQuotaBytes = 6L * 1024 * 1024 * 1024;
 
         public static string CacheRoot
         {
             get { return Path.Combine(Path.GetTempPath(), "SpatialTheater"); }
+        }
+
+        /// <summary>Evict least-recently-used decoded-PCM directories once the cache exceeds quota.
+        /// keepDir (the file currently loaded) is never evicted. Safe to call from any thread.</summary>
+        public static void CleanupCache(string keepDir = null, long quotaBytes = 0)
+        {
+            try
+            {
+                if (quotaBytes <= 0) quotaBytes = CacheQuotaBytes;
+                string root = CacheRoot;
+                if (!Directory.Exists(root)) return;
+                string keep = null;
+                if (!string.IsNullOrEmpty(keepDir))
+                    keep = Path.GetFullPath(keepDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var entries = new List<KeyValuePair<DirectoryInfo, long>>();
+                long total = 0;
+                foreach (var d in new DirectoryInfo(root).GetDirectories())
+                {
+                    string full = Path.GetFullPath(d.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    long sz = 0;
+                    try
+                    {
+                        foreach (var f in d.EnumerateFiles("*", SearchOption.AllDirectories)) sz += f.Length;
+                    }
+                    catch { }
+                    total += sz;
+                    if (keep != null && string.Equals(full, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                    entries.Add(new KeyValuePair<DirectoryInfo, long>(d, sz));
+                }
+                if (total <= quotaBytes) return;
+                entries.Sort((a, b) => b.Key.LastWriteTimeUtc.CompareTo(a.Key.LastWriteTimeUtc)); // newest first
+                for (int i = 0; i < entries.Count && total > quotaBytes; i++)
+                {
+                    var d = entries[i].Key;
+                    long sz = entries[i].Value;
+                    try { d.Delete(true); total -= sz; }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Mark a cache directory as recently used (drives LRU eviction).</summary>
+        public static void TouchCache(string dir)
+        {
+            try { if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) Directory.SetLastWriteTimeUtc(dir, DateTime.UtcNow); }
+            catch { }
         }
 
         public static string HashFor(MediaInfo info)
@@ -71,6 +121,7 @@ namespace SpatialTheater
             }
             pcmPaths = paths;
             totalSamples = samples;
+            TouchCache(dir);
             return true;
         }
 
@@ -207,6 +258,7 @@ namespace SpatialTheater
             result.dir = dir;
             result.pcmPaths = paths;
             result.totalSamples = totalSamples;
+            CleanupCache(dir);
             if (onProgress != null) onProgress(1f);
             return result;
         }

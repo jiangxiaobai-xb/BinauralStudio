@@ -1,5 +1,10 @@
 # Changelog
 
+## v33 — Maintenance fixes
+- **LFE latency compensation**: the bass-management sum is computed from the previous audio callback block (cross-source ordering), which used to leave the LFE 10–20 ms behind the main channels. All channels now take a uniform one-block input delay, so the LFE's own track lines up with the bass sum and everything stays sample-aligned.
+- **Decoded-PCM cache budget**: LRU cleanup of `%TEMP%\SpatialTheater` (default quota 6 GB) runs at startup and after each decode; the currently loaded file is never evicted, and cache hits touch the directory timestamp.
+- **Build deps script**: `tools/fetch-deps.ps1` downloads FFmpeg + Steam Audio 4.8.1 into place (README documents the fixed versions/URLs).
+
 ## v32 — Speaker output modes
 - New **OUTPUT** cycle in the SPATIAL card: Binaural (HRTF, default) → 5.1 real speakers → 7.1 real speakers.
 - New `SpeakerMixer`: custom procedural multi-channel clip (`AudioClip.Create` streaming callback) that performs the per-voice DSP (12-band EQ, bass management, per-channel gain/mute/delay) and maps channels 1:1 onto the physical output device.

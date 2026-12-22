@@ -19,9 +19,13 @@ Full manual (Chinese): [使用说明.md](使用说明.md)
 ## Build from source
 
 - Unity **2022.3.22f1c1**
-- Large third-party binaries are **not** committed (see `.gitignore`). Provide them yourself:
-  - `Assets/StreamingAssets/ffmpeg/ffmpeg.exe` + `ffprobe.exe` — any Windows ffmpeg build (GPL/LGPL)
-  - `Assets/Plugins/SteamAudio/` — the official Steam Audio Unity plugin **v4.8.1** (Apache-2.0), from Valve's Steam Audio SDK (API names/behavior differ in other versions)
+- Large third-party binaries are **not** committed (see `.gitignore`). Fetch them with:
+  ```
+  powershell -ExecutionPolicy Bypass -File tools\fetch-deps.ps1
+  ```
+  or provide them yourself:
+  - `Assets/StreamingAssets/ffmpeg/ffmpeg.exe` + `ffprobe.exe` — any Windows ffmpeg build (GPL/LGPL). `fetch-deps.ps1` uses gyan.dev *release essentials*.
+  - `Assets/Plugins/SteamAudio/` — the official Steam Audio Unity plugin **v4.8.1** (Apache-2.0): <https://github.com/ValveSoftware/steam-audio/releases/download/v4.8.1/steamaudio_unity_4.8.1.zip> (API names/behavior differ in other versions)
 - Batch build:
 
 ```

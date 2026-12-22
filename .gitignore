@@ -36,7 +36,8 @@ sysinfo.txt
 
 # internal notes / dev logs / build tooling (not part of the public repo)
 /logs/
-/tools/
+/tools/*
+!/tools/fetch-deps.ps1
 /SPEC.md
 /PLAN.md
 /SCHEMA.md

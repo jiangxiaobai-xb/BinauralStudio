@@ -58,6 +58,9 @@ namespace SpatialTheater
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a == "-allch") { st.forceAllChannels = true; Debug.Log("[ST][AllCh] -allch CLI flag -> ON"); }
 
+            // enforce the decoded-PCM cache budget in the background
+            System.Threading.ThreadPool.QueueUserWorkItem(_ => Decoder.CleanupCache(null));
+
             // -out=binaural|5.1|7.1 : output routing override (real speaker layout mapping)
             foreach (string a in Environment.GetCommandLineArgs())
             {

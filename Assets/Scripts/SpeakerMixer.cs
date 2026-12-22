@@ -36,6 +36,8 @@ namespace SpatialTheater
             public BiquadLowpass lfeLp = new BiquadLowpass();
             public float[] raw;
             public float[] buf;
+            public float[] inDelay;   // one-block input delay for LFE alignment
+            public int delayN;
         }
 
         MixVoice[] mv;
@@ -384,6 +386,19 @@ namespace SpatialTheater
                     EnsureSize(ref m.raw, n);
                     EnsureSize(ref m.buf, n);
                     ReadVoice(m, pos - v.appliedDelaySamples, n, m.raw);
+                    // uniform one-block input delay: LFE's own track then lines up with the
+                    // previous-block bass sum (same scheme as ChannelProcessor in binaural mode)
+                    if (m.delayN != n || m.inDelay == null || m.inDelay.Length < n)
+                    {
+                        m.inDelay = new float[n];
+                        m.delayN = n;
+                    }
+                    for (int f = 0; f < n; f++)
+                    {
+                        float xd = m.inDelay[f];
+                        m.inDelay[f] = m.raw[f];
+                        m.raw[f] = xd;
+                    }
 
                     bool isLfe = v.info.isLfe;
                     float g = v.muted ? 0f : AudioEngine.DbToGain(v.db);
