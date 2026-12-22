@@ -1,0 +1,256 @@
+using UnityEngine;
+
+namespace SpatialTheater
+{
+    /// <summary>Material set created by the editor (Assets/Resources/TheaterMaterials.asset).</summary>
+    public class TheaterMaterials : ScriptableObject
+    {
+        public Material floor;
+        public Material wall;
+        public Material ceiling;
+        public Material screen;
+        public Material screenFrame;
+        public Material speaker;
+        public Material videoScreen;   // Unlit/Texture, receives the VideoPlayer RenderTexture
+    }
+
+    public static class TheaterAssets
+    {
+        static TheaterMaterials _mats;
+
+        public static TheaterMaterials Mats
+        {
+            get
+            {
+                if (_mats == null)
+                {
+                    _mats = Resources.Load<TheaterMaterials>("TheaterMaterials");
+                    if (_mats == null) _mats = CreateFallback();
+                }
+                return _mats;
+            }
+        }
+
+        static TheaterMaterials CreateFallback()
+        {
+            var m = ScriptableObject.CreateInstance<TheaterMaterials>();
+            m.floor = MakeMat(new Color(0.30f, 0.19f, 0.11f), 0f);
+            m.wall = MakeMat(new Color(0.16f, 0.16f, 0.18f), 0f);
+            m.ceiling = MakeMat(new Color(0.10f, 0.10f, 0.12f), 0f);
+            m.screen = MakeMat(new Color(0.20f, 0.28f, 0.42f), 0.6f);
+            m.screenFrame = MakeMat(new Color(0.04f, 0.04f, 0.05f), 0f);
+            m.speaker = MakeMat(new Color(0.07f, 0.07f, 0.08f), 0f);
+            m.videoScreen = MakeUnlit();
+            return m;
+        }
+
+        public static Material MakeUnlit()
+        {
+            Shader sh = Shader.Find("Unlit/Texture");
+            if (sh == null) sh = Shader.Find("Standard");
+            var mat = new Material(sh);
+            mat.color = Color.white;
+            return mat;
+        }
+
+        public static Material MakeMat(Color c, float emission)
+        {
+            Shader sh = Shader.Find("Standard");
+            if (sh == null) sh = Shader.Find("Legacy Shaders/Diffuse");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            var mat = new Material(sh);
+            mat.color = c;
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.2f);
+            if (emission > 0f && mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", c * emission);
+            }
+            return mat;
+        }
+    }
+
+    public static class RoomBuilder
+    {
+        public const float Width = 9f;       // X: -4.5..4.5
+        public const float FrontZ = 2.95f;   // front wall (screen is at z=2.84)
+        public const float BackZ = -4.65f;
+        public const float Depth = FrontZ - BackZ; // 7.6
+        public const float Height = 3.6f;
+        public const float ListenerHeight = 1.6f;
+        public const float ScreenZ = 2.84f;
+        public const float ScreenWidth = 5.6f;
+        public const float ScreenHeight = 3.15f;
+        public const float ScreenCenterY = 1.7f;
+
+        static GameObject Cube(string name, Transform parent, Vector3 pos, Vector3 scale, Material mat, bool keepCollider = false)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            var r = go.GetComponent<Renderer>();
+            if (mat != null) r.sharedMaterial = mat;
+            if (!keepCollider)
+            {
+                var c = go.GetComponent<Collider>();
+                if (c != null) Object.Destroy(c);
+            }
+            return go;
+        }
+
+        public static Transform Build(Transform parent)
+        {
+            var mats = TheaterAssets.Mats;
+            var root = new GameObject("Room").transform;
+            root.SetParent(parent, false);
+
+            float hw = Width * 0.5f;
+            float zc = (FrontZ + BackZ) * 0.5f;
+
+            Cube("Floor", root, new Vector3(0f, -0.05f, zc), new Vector3(Width, 0.1f, Depth), mats.floor);
+            Cube("Ceiling", root, new Vector3(0f, Height + 0.05f, zc), new Vector3(Width, 0.1f, Depth), mats.ceiling);
+            Cube("WallLeft", root, new Vector3(-hw - 0.05f, Height * 0.5f, zc), new Vector3(0.1f, Height, Depth), mats.wall);
+            Cube("WallRight", root, new Vector3(hw + 0.05f, Height * 0.5f, zc), new Vector3(0.1f, Height, Depth), mats.wall);
+            Cube("WallFront", root, new Vector3(0f, Height * 0.5f, FrontZ + 0.05f), new Vector3(Width, Height, 0.1f), mats.wall);
+            Cube("WallBack", root, new Vector3(0f, Height * 0.5f, BackZ - 0.05f), new Vector3(Width, Height, 0.1f), mats.wall);
+
+            // Acoustic geometry for Steam Audio realtime reflections
+            AddAcoustic(root.Find("Floor"), "Carpet");
+            AddAcoustic(root.Find("Ceiling"), "Plaster");
+            AddAcoustic(root.Find("WallLeft"), "Plaster");
+            AddAcoustic(root.Find("WallRight"), "Plaster");
+            AddAcoustic(root.Find("WallFront"), "Plaster");
+            AddAcoustic(root.Find("WallBack"), "Plaster");
+
+            // Screen frame (the screen surface itself is built by ScreenSurface)
+            Cube("ScreenFrame", root, new Vector3(0f, ScreenCenterY, ScreenZ + 0.06f),
+                new Vector3(ScreenWidth + 0.25f, ScreenHeight + 0.25f, 0.1f), mats.screenFrame);
+
+            // Lighting
+            var amb = RenderSettings.ambientMode; // (kept for clarity)
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.24f, 0.25f, 0.29f, 1f);
+            RenderSettings.skybox = null;
+            RenderSettings.fog = false;
+
+            var dirGo = new GameObject("KeyLight");
+            dirGo.transform.SetParent(root, false);
+            dirGo.transform.rotation = Quaternion.Euler(48f, -28f, 0f);
+            var dl = dirGo.AddComponent<Light>();
+            dl.type = LightType.Directional;
+            dl.intensity = 0.75f;
+            dl.color = new Color(1f, 0.96f, 0.9f);
+            dl.shadows = LightShadows.Soft;
+
+            PointLight(root, "ScreenGlow", new Vector3(0f, 2.0f, ScreenZ - 0.7f), new Color(0.55f, 0.68f, 1f), 1.0f, 10f);
+            PointLight(root, "RoomLightA", new Vector3(0f, 3.3f, 0.0f), new Color(1f, 0.92f, 0.8f), 0.85f, 10f);
+            PointLight(root, "RoomLightB", new Vector3(0f, 3.3f, -3.0f), new Color(1f, 0.88f, 0.75f), 0.6f, 9f);
+
+            return root;
+        }
+
+        static void AddAcoustic(Transform t, string matName)
+        {
+            if (t == null) return;
+            try
+            {
+                var g = t.gameObject.AddComponent<SteamAudio.SteamAudioGeometry>();
+                var m = Resources.Load<SteamAudio.SteamAudioMaterial>("Materials/" + matName);
+                if (m != null) g.material = m;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[ST][Room] acoustic geometry failed on " + t.name + ": " + e.Message);
+            }
+        }
+
+        static void PointLight(Transform parent, string name, Vector3 pos, Color color, float intensity, float range)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
+        }
+
+        /// <summary>Adds a visible speaker box + floating channel-name label to a speaker GameObject.</summary>
+        public static void AddSpeakerVisual(GameObject speakerGo, ChannelInfo ci)
+        {
+            var mats = TheaterAssets.Mats;
+            // all visual bits live under a single "Visual" child so they can be hidden/shown together
+            var visGo = new GameObject("Visual");
+            visGo.transform.SetParent(speakerGo.transform, false);
+            var visComp = visGo.AddComponent<SpeakerVisual>();
+
+            // some speakers (e.g. FC at z=2.9) sit behind the screen plane: keep the audio position,
+            // but draw the visual box in front of the screen so it stays visible.
+            Vector3 visualOffset = Vector3.zero;
+            if (speakerGo.transform.position.z > ScreenZ - 0.15f)
+                visualOffset = new Vector3(0f, 0f, ScreenZ - 0.35f - speakerGo.transform.position.z);
+
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = "Box";
+            box.transform.SetParent(visGo.transform, false);
+            box.transform.localPosition = visualOffset;
+            box.transform.localScale = ci.isLfe ? new Vector3(0.45f, 0.45f, 0.45f) : new Vector3(0.3f, 0.42f, 0.26f);
+            // face the listener
+            Vector3 toListener = new Vector3(0f, ListenerHeight, 0f) - speakerGo.transform.position;
+            if (toListener.sqrMagnitude > 0.001f)
+                box.transform.rotation = Quaternion.LookRotation(toListener.normalized, Vector3.up);
+            box.GetComponent<Renderer>().sharedMaterial = mats.speaker;
+            var col = box.GetComponent<Collider>();
+            if (col != null) Object.Destroy(col);
+
+            // small "driver" dot on the front face for readability
+            var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            dot.name = "Driver";
+            dot.transform.SetParent(box.transform, false);
+            dot.transform.localPosition = new Vector3(0f, 0f, 0.51f);
+            dot.transform.localScale = new Vector3(0.5f, 0.5f, 0.06f);
+            dot.GetComponent<Renderer>().sharedMaterial = mats.wall;
+            var dc = dot.GetComponent<Collider>();
+            if (dc != null) Object.Destroy(dc);
+
+            var labelGo = new GameObject("Label");
+            labelGo.transform.SetParent(visGo.transform, false);
+            labelGo.transform.localPosition = visualOffset + new Vector3(0f, 0.38f, 0f);
+            var tm = labelGo.AddComponent<TextMesh>();
+            tm.font = UiKit.Font;
+            tm.fontSize = 64;
+            tm.characterSize = 0.02f;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = new Color(1f, 0.95f, 0.55f, 1f);
+            tm.text = ci.name;
+            labelGo.AddComponent<Billboard>();
+            visComp.SetVisible(SettingsStore.Current.speakerVisible);
+        }
+    }
+
+    /// <summary>Visibility switch for a speaker's box + label (never touches audio).</summary>
+    public class SpeakerVisual : MonoBehaviour
+    {
+        public bool Visible = true;
+        public void SetVisible(bool v)
+        {
+            Visible = v;
+            if (gameObject.activeSelf != v) gameObject.SetActive(v);
+        }
+    }
+
+    public class Billboard : MonoBehaviour
+    {
+        void LateUpdate()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            transform.rotation = cam.transform.rotation;
+        }
+    }
+}
