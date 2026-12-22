@@ -1,5 +1,12 @@
 # Changelog
 
+## v37 — Continuous playback & transport panel
+- Playlist queue: opening a file builds the queue from its folder (sorted), or import an `.m3u/.m3u8`; queue + index + play mode + last position persist across restarts.
+- Continuous playback: auto-advance at end of file; play modes 顺序 / 列表循环 / 单曲循环 / 随机.
+- New standalone TRANSPORT panel: 上一曲 / 播放暂停 / 停止 / 下一曲 / 循环模式 / A-B 循环 / 定时关闭 (30-90 min with 10 s fade out), shows track n/N and time.
+- Keyboard: PageUp/PageDown prev/next, `.` stop.
+- Resume last file at saved position (paused) on startup.
+
 ## v36 — Follow-camera orientation fix
 - Speaker boxes billboard toward the camera only while "FOLLOW camera" is ON; turning it OFF restores their room-facing orientation (position still snaps back to world layout as before).
 

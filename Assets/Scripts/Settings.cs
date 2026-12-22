@@ -12,7 +12,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 5;
+        public int version = 6;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -51,6 +51,11 @@ namespace SpatialTheater
         public int windowWidth = 1920;
         public int windowHeight = 1080;
         public int selectedChannel = 0;
+        public string[] playlist = new string[0];   // v37: queue (absolute paths)
+        public int playlistIndex = 0;
+        public int playMode = 0;                   // 0 sequential, 1 repeat all, 2 repeat one, 3 shuffle
+        public float lastPosition = 0f;            // resume position (s)
+        public float sleepMinutes = 0f;            // sleep timer selection (0 = off), persisted as preference
     }
 
     public static class SettingsStore
@@ -124,7 +129,10 @@ namespace SpatialTheater
                 if (string.IsNullOrEmpty(d.outputMode)) d.outputMode = "binaural";
             }
             if (d.outputMode != "5.1" && d.outputMode != "7.1") d.outputMode = "binaural";
-            d.version = 5;
+            if (d.version < 6) { d.lastPosition = 0f; }
+            if (d.playlist == null) d.playlist = new string[0];
+            d.playMode = Mathf.Clamp(d.playMode, 0, 3);
+            d.version = 6;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

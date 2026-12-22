@@ -31,6 +31,16 @@ namespace SpatialTheater
         public bool autoPlay = true;
         public bool selfTest = false;
         public string lastPath = "";
+        // ---- v37: playlist / transport / A-B / sleep
+        public List<string> playlist = new List<string>();
+        public int playlistIndex = -1;
+        public int playMode = 0;                 // 0 seq, 1 repeat all, 2 repeat one, 3 shuffle
+        public int abState = 0;                  // 0 off, 1 A set, 2 A-B active
+        public float abA = -1f, abB = -1f;
+        public float sleepRemain = 0f;           // seconds, 0 = off
+        bool sleepActive = false;
+        float sleepPrevDb = -6f;
+        float posSaveTimer = 0f;
         public int rtWidth = 3840;
         public int rtHeight = 2160;
         float syncCooldown = 0f;
@@ -55,6 +65,9 @@ namespace SpatialTheater
 
             // ---- v2 batch A: persistent settings
             SettingsData st = SettingsStore.Load();
+            playlist = new List<string>(st.playlist ?? new string[0]);
+            playlistIndex = Mathf.Clamp(st.playlistIndex, -1, Mathf.Max(-1, playlist.Count - 1));
+            playMode = st.playMode;
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a == "-allch") { st.forceAllChannels = true; Debug.Log("[ST][AllCh] -allch CLI flag -> ON"); }
 
@@ -253,6 +266,13 @@ namespace SpatialTheater
                 if (!string.IsNullOrEmpty(lf) && File.Exists(lf))
                 {
                     Debug.Log("[ST][Settings] auto-resume lastFile: " + lf);
+                    if (SettingsStore.Current.lastPosition > 1f)
+                    {
+                        resumeTime = SettingsStore.Current.lastPosition;
+                        resumePlay = false;
+                        Debug.Log(string.Format("[ST][Settings] resume position {0:F1}s (paused)", resumeTime));
+                    }
+                    if (playlistIndex < 0 && playlist != null) playlistIndex = playlist.IndexOf(lf);
                     StartCoroutine(LoadRoutine(lf, selfTest));
                 }
                 else
@@ -314,7 +334,7 @@ namespace SpatialTheater
                 p1.x, p1.z, desktopRig.yaw, Vector3.Distance(p0, p1)));
         }
 
-        public void LoadFile(string path)
+        void QueueLoad(string path)
         {
             if (busy)
             {
@@ -325,6 +345,239 @@ namespace SpatialTheater
             }
             errorText = "";
             StartCoroutine(LoadRoutine(path, false));
+        }
+
+        static readonly string[] QueueExts = {
+            ".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".ac3", ".dts", ".mka",
+            ".mp4", ".mkv", ".mov", ".webm", ".ts", ".m2ts", ".m4v"
+        };
+        static bool IsQueueMedia(string p)
+        {
+            string e = (Path.GetExtension(p) ?? "").ToLowerInvariant();
+            return Array.IndexOf(QueueExts, e) >= 0;
+        }
+        static bool IsM3u(string p)
+        {
+            string e = (Path.GetExtension(p) ?? "").ToLowerInvariant();
+            return e == ".m3u" || e == ".m3u8";
+        }
+
+        /// <summary>Public entry: opening a file also (re)builds the queue from its folder or m3u.</summary>
+        public void LoadFile(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (IsM3u(path)) { ImportM3u(path); return; }
+            if (playlist == null) playlist = new List<string>();
+            int idx = playlist.IndexOf(path);
+            if (idx < 0)
+            {
+                playlist.Clear();
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    var files = new List<string>();
+                    try
+                    {
+                        foreach (string f in Directory.GetFiles(dir))
+                            if (IsQueueMedia(f)) files.Add(f);
+                    }
+                    catch (Exception e) { Debug.LogWarning("[ST][Queue] scan failed: " + e.Message); }
+                    files.Sort(StringComparer.OrdinalIgnoreCase);
+                    playlist.AddRange(files);
+                }
+                idx = playlist.IndexOf(path);
+                if (idx < 0) { playlist.Insert(0, path); idx = 0; }
+                playlistIndex = idx;
+                PersistQueue();
+                Debug.Log("[ST][Queue] rebuilt from folder count=" + playlist.Count + " idx=" + playlistIndex);
+            }
+            else playlistIndex = idx;
+            QueueLoad(path);
+        }
+
+        public void ImportM3u(string m3uPath)
+        {
+            try
+            {
+                string baseDir = Path.GetDirectoryName(m3uPath) ?? "";
+                var list = new List<string>();
+                foreach (string raw in File.ReadAllLines(m3uPath))
+                {
+                    string line = (raw ?? "").Trim();
+                    if (line.Length == 0 || line[0] == '#') continue;
+                    string p = Path.IsPathRooted(line) ? line : Path.Combine(baseDir, line);
+                    try { p = Path.GetFullPath(p); } catch { }
+                    if (File.Exists(p) && IsQueueMedia(p)) list.Add(p);
+                }
+                if (list.Count == 0) { Debug.LogWarning("[ST][Queue] m3u empty: " + m3uPath); return; }
+                playlist = list;
+                playlistIndex = 0;
+                PersistQueue();
+                Debug.Log("[ST][Queue] m3u imported count=" + playlist.Count + " <- " + m3uPath);
+                QueueLoad(playlist[0]);
+            }
+            catch (Exception e) { Debug.LogError("[ST][Queue] m3u import failed: " + e.Message); }
+        }
+
+        public void PersistQueue()
+        {
+            SettingsData st = SettingsStore.Current;
+            st.playlist = playlist != null ? playlist.ToArray() : new string[0];
+            st.playlistIndex = playlistIndex;
+            st.playMode = playMode;
+            SettingsStore.MarkDirty();
+        }
+
+        void PlayQueueAt(int idx)
+        {
+            if (playlist == null || playlist.Count == 0) return;
+            idx = ((idx % playlist.Count) + playlist.Count) % playlist.Count;
+            playlistIndex = idx;
+            PersistQueue();
+            Debug.Log("[ST][Queue] play " + (idx + 1) + "/" + playlist.Count + ": " + Path.GetFileName(playlist[idx]));
+            QueueLoad(playlist[idx]);
+        }
+
+        public void NextTrack(bool auto)
+        {
+            if (playlist == null || playlist.Count == 0) return;
+            if (playMode == 2) { PlayQueueAt(playlistIndex); return; }
+            if (playMode == 3)
+            {
+                int r = playlistIndex;
+                if (playlist.Count > 1) while (r == playlistIndex) r = UnityEngine.Random.Range(0, playlist.Count);
+                PlayQueueAt(r); return;
+            }
+            int n = playlistIndex + 1;
+            if (n >= playlist.Count)
+            {
+                if (playMode == 1) n = 0;
+                else if (auto) { Debug.Log("[ST][Queue] end of playlist"); StopPlayback(); return; }
+                else n = 0;
+            }
+            PlayQueueAt(n);
+        }
+
+        public void PrevTrack()
+        {
+            if (playlist == null || playlist.Count == 0) return;
+            if (playMode == 3)
+            {
+                int r = playlistIndex;
+                if (playlist.Count > 1) while (r == playlistIndex) r = UnityEngine.Random.Range(0, playlist.Count);
+                PlayQueueAt(r); return;
+            }
+            PlayQueueAt(playlistIndex - 1);
+        }
+
+        public void StopPlayback()
+        {
+            if (engine != null) engine.Stop();
+            if (screen != null && screen.video != null && screen.video.IsPlaying) screen.video.Pause();
+            Debug.Log("[ST][Transport] stop");
+        }
+
+        public void CyclePlayMode()
+        {
+            playMode = (playMode + 1) % 4;
+            PersistQueue();
+            Debug.Log("[ST][Queue] playMode=" + PlayModeName(playMode));
+        }
+        public static string PlayModeName(int m)
+        {
+            switch (m) { case 1: return "列表循环"; case 2: return "单曲循环"; case 3: return "随机"; default: return "顺序"; }
+        }
+
+        public void ToggleAB()
+        {
+            float t = engine != null ? engine.CurrentTime : 0f;
+            if (abState == 0) { abA = t; abB = -1f; abState = 1; Debug.Log(string.Format("[ST][AB] A={0:F2}s", t)); }
+            else if (abState == 1)
+            {
+                if (t > abA + 0.05f) { abB = t; abState = 2; Debug.Log(string.Format("[ST][AB] loop {0:F2}..{1:F2}s", abA, abB)); }
+                else { Debug.Log("[ST][AB] B must be after A"); }
+            }
+            else { abState = 0; abA = abB = -1f; Debug.Log("[ST][AB] cleared"); }
+        }
+
+        public void CycleSleep()
+        {
+            if (!sleepActive) StartSleep(30);
+            else
+            {
+                float[] presets = { 30f, 60f, 90f };
+                int idx = 0;
+                for (int i = 0; i < presets.Length; i++) if (Mathf.Abs(sleepRemain - presets[i]*60f) < 60f) { idx = i; break; }
+                if (idx == presets.Length - 1) CancelSleep();
+                else StartSleep(presets[idx + 1]);
+            }
+        }
+        void StartSleep(float minutes)
+        {
+            sleepActive = true;
+            sleepRemain = minutes * 60f;
+            sleepPrevDb = engine != null ? engine.masterDb : -6f;
+            SettingsStore.Current.sleepMinutes = minutes;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Sleep] timer=" + minutes + "min");
+        }
+        public void CancelSleep()
+        {
+            if (sleepActive && engine != null) engine.SetMasterDb(sleepPrevDb);
+            sleepActive = false; sleepRemain = 0f;
+            SettingsStore.Current.sleepMinutes = 0f; SettingsStore.MarkDirty();
+            Debug.Log("[ST][Sleep] canceled");
+        }
+        public bool SleepActive { get { return sleepActive; } }
+        public string SleepLabel
+        {
+            get
+            {
+                if (!sleepActive) return "定时";
+                int m = Mathf.CeilToInt(sleepRemain / 60f);
+                return "定时 " + m + "m";
+            }
+        }
+
+        void UpdateTransport()
+        {
+            if (engine == null) return;
+            if (engine.finished && !busy)
+            {
+                engine.finished = false;
+                if (playlist != null && playlist.Count > 0 && !(playMode == 0 && playlistIndex >= playlist.Count - 1 && false))
+                {
+                    NextTrack(true);
+                    return;
+                }
+            }
+            if (abState == 2 && engine.state == AudioEngine.State.Playing && engine.CurrentTime >= abB)
+            {
+                engine.SeekTo(abA);
+            }
+            if (sleepActive)
+            {
+                sleepRemain -= Time.unscaledDeltaTime;
+                if (sleepRemain <= 10f && engine != null)
+                    engine.SetMasterDb(Mathf.Clamp(sleepPrevDb - (1f - Mathf.Clamp01(sleepRemain / 10f)) * 40f, -40f, 0f));
+                if (sleepRemain <= 0f)
+                {
+                    if (engine != null) engine.SetMasterDb(sleepPrevDb);
+                    sleepActive = false; sleepRemain = 0f;
+                    SettingsStore.Current.sleepMinutes = 0f; SettingsStore.MarkDirty();
+                    StopPlayback();
+                    Debug.Log("[ST][Sleep] timer end -> stop");
+                }
+            }
+            if (engine.state == AudioEngine.State.Playing || engine.state == AudioEngine.State.Paused)
+            {
+                posSaveTimer += Time.unscaledDeltaTime;
+                if (posSaveTimer >= 5f)
+                {
+                    posSaveTimer = 0f;
+                    SettingsStore.Current.lastPosition = engine.CurrentTime;
+                }
+            }
         }
 
         /// <summary>Switch output routing (binaural / real 5.1 / real 7.1) and reload the current file.</summary>
@@ -483,6 +736,7 @@ namespace SpatialTheater
             busy = false;
             statusLine = "";
             SettingsStore.Current.lastFile = path;
+            SettingsStore.Current.lastPosition = 0f;
             SettingsStore.MarkDirty();
 
             var sb = new System.Text.StringBuilder();
@@ -688,6 +942,7 @@ namespace SpatialTheater
         void Update()
         {
             SettingsStore.Tick();
+            UpdateTransport();
             if (screen == null || screen.video == null || engine == null) return;
             VideoSurface v = screen.video;
             syncCooldown -= Time.unscaledDeltaTime;
@@ -743,6 +998,9 @@ namespace SpatialTheater
             {
                 st.screenMode = "full";
             }
+            if (engine != null && (engine.state == AudioEngine.State.Playing || engine.state == AudioEngine.State.Paused))
+                st.lastPosition = engine.CurrentTime;
+            PersistQueue();
             SettingsStore.Save(true);
             Debug.Log("[ST] OnApplicationQuit");
         }

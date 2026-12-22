@@ -74,6 +74,9 @@ namespace SpatialTheater
         UiSlider crossBar;
         Text crossHzText, crossGearText;
         Image[] crossTicks;
+        Canvas transportCanvas;
+        Text trTrackText, trTimeText, playBtnText, loopBtnText, abBtnText, sleepBtnText;
+        float transRefreshTimer = 0f;
         Canvas eqCanvas;
         UiSlider[] eqBars = new UiSlider[AudioEngine.EqBandCount];
         Text[] eqVals = new Text[AudioEngine.EqBandCount];
@@ -158,6 +161,7 @@ namespace SpatialTheater
             BuildBrowser();
             BuildCrossoverPanel();
             BuildEqPanel();
+            BuildTransportPanel();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
             RefreshAll();
@@ -394,6 +398,66 @@ namespace SpatialTheater
         }
 
         /// <summary>Standalone 12-band full-range equalizer panel (20 Hz .. 16 kHz, two columns of six).</summary>
+        /// <summary>v37: standalone transport panel (prev / play-pause / stop / next / loop / A-B / sleep).</summary>
+        void BuildTransportPanel()
+        {
+            const float W = 760f, H = 132f;
+            transportCanvas = UiKit.WorldCanvas("TransportCanvas",
+                new Vector3(2.38f, 0.30f, 1.85f), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)transportCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+
+            UiKit.Label(root, "Title", "播放控制  TRANSPORT", 12, 18, 6, 240, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            trTimeText = UiKit.Label(root, "Time", "0:00 / 0:00", 12, 560, 6, 184, 22, UiKit.TextFaint, TextAnchor.MiddleRight);
+            trTrackText = UiKit.Label(root, "Track", "未播放", 15, 18, 28, 724, 26, UiKit.TextMain, TextAnchor.MiddleLeft);
+
+            float bx = 16f;
+            var bPrev = UiKit.Button(root, "Prev", "上一曲", 13, bx, 70, 96, 40, OnPrevClicked); bx += 106f;
+            var bPlay = UiKit.Button(root, "Play", "播放", 13, bx, 70, 96, 40, OnPlayClicked);
+            playBtnText = bPlay.transform.Find("Label").GetComponent<Text>(); bx += 106f;
+            var bStop = UiKit.Button(root, "Stop", "停止", 13, bx, 70, 88, 40, OnStopClicked); bx += 98f;
+            var bNext = UiKit.Button(root, "Next", "下一曲", 13, bx, 70, 96, 40, OnNextClicked); bx += 112f;
+            var bLoop = UiKit.Button(root, "Loop", "顺序", 13, bx, 70, 104, 40, OnLoopClicked);
+            loopBtnText = bLoop.transform.Find("Label").GetComponent<Text>(); bx += 114f;
+            var bAB = UiKit.Button(root, "AB", "A-B", 13, bx, 70, 76, 40, OnABClicked);
+            abBtnText = bAB.transform.Find("Label").GetComponent<Text>(); bx += 86f;
+            var bSleep = UiKit.Button(root, "Sleep", "定时", 13, bx, 70, 84, 40, OnSleepClicked);
+            sleepBtnText = bSleep.transform.Find("Label").GetComponent<Text>();
+        }
+
+        static string FmtTime(float sec)
+        {
+            if (sec < 0f) sec = 0f;
+            int t = Mathf.FloorToInt(sec);
+            return (t / 60) + ":" + (t % 60).ToString("00");
+        }
+
+        void RefreshTransport()
+        {
+            if (engine == null || trTrackText == null) return;
+            string name = string.IsNullOrEmpty(engine.fileName) ? "未播放" : engine.fileName;
+            if (controller != null && controller.playlist != null && controller.playlist.Count > 0)
+                name = (controller.playlistIndex + 1) + "/" + controller.playlist.Count + "  " + name;
+            trTrackText.text = name;
+            trTimeText.text = FmtTime(engine.CurrentTime) + " / " + FmtTime(engine.duration);
+            playBtnText.text = engine.state == AudioEngine.State.Playing ? "暂停" : "播放";
+            if (controller != null)
+            {
+                loopBtnText.text = TheaterBootstrap.PlayModeName(controller.playMode);
+                abBtnText.text = controller.abState == 0 ? "A-B" : (controller.abState == 1 ? "设B点" : "A-B✓");
+                sleepBtnText.text = controller.SleepLabel;
+            }
+        }
+
+        void OnPrevClicked() { if (controller != null) controller.PrevTrack(); }
+        void OnNextClicked() { if (controller != null) controller.NextTrack(false); }
+        void OnStopClicked() { if (controller != null) controller.StopPlayback(); }
+        void OnPlayClicked() { if (engine != null) engine.TogglePlay(); }
+        void OnLoopClicked() { if (controller != null) controller.CyclePlayMode(); }
+        void OnABClicked() { if (controller != null) controller.ToggleAB(); }
+        void OnSleepClicked() { if (controller != null) controller.CycleSleep(); }
+
         void BuildEqPanel()
         {
             const int NB = AudioEngine.EqBandCount;
@@ -1706,6 +1770,9 @@ namespace SpatialTheater
             if (!browserOpen)
             {
                 if (Input.GetKeyDown(KeyCode.Space)) engine.TogglePlay();
+                if (Input.GetKeyDown(KeyCode.PageDown)) { if (controller != null) controller.NextTrack(false); }
+                if (Input.GetKeyDown(KeyCode.PageUp)) { if (controller != null) controller.PrevTrack(); }
+                if (Input.GetKeyDown(KeyCode.Period)) { if (controller != null) controller.StopPlayback(); }
                 if (Input.GetKeyDown(KeyCode.R)) engine.Restart();
                 if (Input.GetKeyDown(KeyCode.LeftArrow)) engine.SeekRelative(-5f);
                 if (Input.GetKeyDown(KeyCode.RightArrow)) engine.SeekRelative(5f);
@@ -1728,6 +1795,9 @@ namespace SpatialTheater
                     if (Input.GetKeyDown(KeyCode.Alpha0 + k)) ToggleMute(k - 1);
                 }
             }
+
+            transRefreshTimer += Time.unscaledDeltaTime;
+            if (transRefreshTimer >= 0.1f) { transRefreshTimer = 0f; RefreshTransport(); }
 
             // header
             for (int i = 0; i < rows.Count; i++) RefreshRow(i);
