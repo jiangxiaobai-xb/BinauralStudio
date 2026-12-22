@@ -1,5 +1,8 @@
 # Changelog
 
+## v36 — Follow-camera orientation fix
+- Speaker boxes billboard toward the camera only while "FOLLOW camera" is ON; turning it OFF restores their room-facing orientation (position still snaps back to world layout as before).
+
 ## v35 — Follow-camera speaker visuals
 - Speaker boxes now billboard toward the viewer (yaw only) every frame, so with "FOLLOW camera" on the box/driver keeps facing the camera while the array orbits with the view; positions remain rigidly attached to the camera pose.
 

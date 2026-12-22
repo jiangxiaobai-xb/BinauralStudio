@@ -239,21 +239,38 @@ namespace SpatialTheater
     public class SpeakerVisual : MonoBehaviour
     {
         public bool Visible = true;
+        Quaternion homeRot;
+        bool homeCaptured;
+
         public void SetVisible(bool v)
         {
             Visible = v;
             if (gameObject.activeSelf != v) gameObject.SetActive(v);
         }
 
-        // Keep the speaker box facing the viewer (yaw only, upright) in every scene/mode.
+        void CaptureHome()
+        {
+            if (!homeCaptured) { homeRot = transform.rotation; homeCaptured = true; }
+        }
+
+        // With "follow camera" ON the speaker box faces the viewer (yaw only, upright);
+        // otherwise it keeps its room-facing orientation.
         void LateUpdate()
         {
+            CaptureHome();
+            AudioEngine eng = AudioEngine.Instance;
             Camera cam = Camera.main;
-            if (cam == null) return;
-            Vector3 to = cam.transform.position - transform.position;
-            to.y = 0f;
-            if (to.sqrMagnitude > 0.0001f)
-                transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
+            if (eng != null && eng.followCamera && cam != null)
+            {
+                Vector3 to = cam.transform.position - transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > 0.0001f)
+                {
+                    transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
+                    return;
+                }
+            }
+            transform.rotation = homeRot;
         }
     }
 

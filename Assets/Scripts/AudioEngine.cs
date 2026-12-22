@@ -109,6 +109,7 @@ namespace SpatialTheater
         public const float RangeMax = 1.6f;
         // real-speaker output path ("5.1" / "7.1"): channels are mapped 1:1 onto the physical
         // output device instead of being binauralized with HRTF.
+        public static AudioEngine Instance;
         public SpeakerMixer mixer;
         public string outputModeNote = "";
         public string activeOutputMode = "binaural";
@@ -174,6 +175,7 @@ namespace SpatialTheater
 
         public void ClearVoices()
         {
+            if (Instance == this) Instance = null;
             if (mixer != null)
             {
                 mixer.Close();
@@ -191,6 +193,7 @@ namespace SpatialTheater
         /// <summary>Create streamed clips + AudioSources + processors. Settings are applied per channel.</summary>
         public void BuildVoices(ChannelInfo[] channels, string[] pcmPaths, int samples)
         {
+            Instance = this;
             ClearVoices();
             totalSamples = samples;
             duration = samples / (float)Decoder.SampleRate;
