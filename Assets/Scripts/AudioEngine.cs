@@ -281,7 +281,7 @@ namespace SpatialTheater
                 src.minDistance = 0.5f;
                 src.maxDistance = 40f;
                 src.spread = 0f;
-                src.priority = 100;
+                src.priority = 0;
                 src.reverbZoneMix = 0f;
                 if (ci.isLfe)
                 {

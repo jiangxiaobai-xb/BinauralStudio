@@ -232,7 +232,8 @@ namespace SpatialTheater
                         for (int c = 0; c < nch; c++)
                         {
                             float v = data[o + c];
-                            for (int b = 0; b < NB; b++) v = eq[b, c].Process(v);
+                            for (int b = 0; b < NB; b++)
+                                if (Mathf.Abs(eqG[b]) > 0.01f) v = eq[b, c].Process(v);
                             data[o + c] = v;
                         }
                     }

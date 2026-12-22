@@ -63,7 +63,7 @@ namespace SpatialTheater
                     entries.Add(new KeyValuePair<DirectoryInfo, long>(d, sz));
                 }
                 if (total <= quotaBytes) return;
-                entries.Sort((a, b) => b.Key.LastWriteTimeUtc.CompareTo(a.Key.LastWriteTimeUtc)); // newest first
+                entries.Sort((a, b) => a.Key.LastWriteTimeUtc.CompareTo(b.Key.LastWriteTimeUtc)); // oldest first (evict LRU)
                 for (int i = 0; i < entries.Count && total > quotaBytes; i++)
                 {
                     var d = entries[i].Key;

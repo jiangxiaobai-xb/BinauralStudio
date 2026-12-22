@@ -1,5 +1,10 @@
 # Changelog
 
+## v34 — Fixes from code review
+- **Cache LRU direction fixed** (v33 sorted newest-first and evicted the most recently used entries first; now evicts oldest-first).
+- EQ: bands at 0 dB are skipped on the audio thread in binaural mode too (matches SpeakerMixer; less CPU).
+- Voice AudioSource priority set to 0 (highest).
+
 ## v33 — Maintenance fixes
 - **LFE latency compensation**: the bass-management sum is computed from the previous audio callback block (cross-source ordering), which used to leave the LFE 10–20 ms behind the main channels. All channels now take a uniform one-block input delay, so the LFE's own track lines up with the bass sum and everything stays sample-aligned.
 - **Decoded-PCM cache budget**: LRU cleanup of `%TEMP%\SpatialTheater` (default quota 6 GB) runs at startup and after each decode; the currently loaded file is never evicted, and cache hits touch the directory timestamp.
