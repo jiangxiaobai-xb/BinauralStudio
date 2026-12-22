@@ -195,8 +195,8 @@ namespace SpatialTheater
         /// <summary>Create streamed clips + AudioSources + processors. Settings are applied per channel.</summary>
         public void BuildVoices(ChannelInfo[] channels, string[] pcmPaths, int samples)
         {
-            Instance = this;
             ClearVoices();
+            Instance = this;
             totalSamples = samples;
             duration = samples / (float)Decoder.SampleRate;
 
