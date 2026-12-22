@@ -158,7 +158,9 @@ namespace SpatialTheater
             return Mathf.Pow(10f, db / 20f);
         }
 
-        public float MasterGain { get { return masterMuted ? 0f : DbToGain(masterDb); } }
+        public float normGain = 1f;
+        public string trackMeta = "";
+        public float MasterGain { get { return masterMuted ? 0f : DbToGain(masterDb) * normGain; } }
 
         public float ChannelGain(int i)
         {

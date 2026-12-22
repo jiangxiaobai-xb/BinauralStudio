@@ -472,6 +472,8 @@ namespace SpatialTheater
             UiKit.Button(root, "PClose", "关闭", 12, W - 84, 2, 68, 28, OnPresetClicked);
             UiKit.Label(root, "TL", "调音", 13, 16, 40, 60, 30, UiKit.TextDim);
             UiKit.Label(root, "CL", "观影位", 13, 16, 96, 60, 30, UiKit.TextDim);
+            UiKit.Label(root, "SL", "测试", 13, 16, 140, 60, 30, UiKit.TextDim);
+            UiKit.Button(root, "TestCh", "粉噪 7.1 声道 1", 12, 88, 140, 160, 30, OnTestClicked);
             for (int i = 0; i < 3; i++)
             {
                 int k = i;
@@ -582,6 +584,7 @@ namespace SpatialTheater
         {
             if (engine == null || trTrackText == null) return;
             string name = string.IsNullOrEmpty(engine.fileName) ? "未播放" : engine.fileName;
+            if (!string.IsNullOrEmpty(engine.trackMeta)) name += "   · " + engine.trackMeta;
             if (controller != null && controller.playlist != null && controller.playlist.Count > 0)
                 name = (controller.playlistIndex + 1) + "/" + controller.playlist.Count + "  " + name;
             trTrackText.text = name;
@@ -635,6 +638,13 @@ namespace SpatialTheater
                 sz.y = h;
                 specBars[i].sizeDelta = sz;
             }
+        }
+
+        void OnTestClicked()
+        {
+            if (controller == null) return;
+            controller.PlayTestChannel(controller.testChannel);
+            controller.testChannel = controller.testChannel % 8 + 1;
         }
 
         void OnPrevClicked() { if (controller != null) controller.PrevTrack(); }

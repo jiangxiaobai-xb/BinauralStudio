@@ -75,6 +75,7 @@ namespace SpatialTheater
         public int playlistIndex = 0;
         public int playMode = 0;                   // 0 sequential, 1 repeat all, 2 repeat one, 3 shuffle
         public float lastPosition = 0f;            // resume position (s)
+        public bool loudnessNormalize = true;   // v37.3: replay-gain style loudness normalization
         public float sleepMinutes = 0f;            // sleep timer selection (0 = off), persisted as preference
         public TunePreset[] tunePresets = new TunePreset[3];
         public CameraPreset[] camPresets = new CameraPreset[3];

@@ -10,7 +10,7 @@ namespace SpatialTheater
     {
         public VideoSurface video;
         public Renderer screenRenderer;
-        TextMesh title, note;
+        TextMesh title, note, subtitle;
         Material screenMat;
 
         public void Build(Transform parent, int rtWidth, int rtHeight)
@@ -39,6 +39,9 @@ namespace SpatialTheater
             // placeholder text
             title = MakeText("SPATIAL THEATER", 100, 0.034f, new Vector3(0f, 2.05f, RoomBuilder.ScreenZ - 0.03f));
             note = MakeText("未播放视频 · 按 O 选择音频 / 视频文件", 48, 0.036f, new Vector3(0f, 1.55f, RoomBuilder.ScreenZ - 0.03f));
+            subtitle = MakeText("", 60, 0.026f, new Vector3(0f, 0.72f, RoomBuilder.ScreenZ - 0.05f));
+            subtitle.color = new Color(1f, 1f, 1f, 1f);
+            subtitle.gameObject.SetActive(false);
             Debug.Log("[ST][Screen] Built screen " + RoomBuilder.ScreenWidth + "x" + RoomBuilder.ScreenHeight +
                       "m at z=" + RoomBuilder.ScreenZ);
         }
@@ -58,6 +61,14 @@ namespace SpatialTheater
             tm.text = text;
             go.AddComponent<Billboard>();
             return tm;
+        }
+
+        public void SetSubtitle(string text)
+        {
+            if (subtitle == null) return;
+            bool on = !string.IsNullOrEmpty(text);
+            if (subtitle.gameObject.activeSelf != on) subtitle.gameObject.SetActive(on);
+            if (on) subtitle.text = text;
         }
 
         public void SetPlaceholder(string headline, string subline)

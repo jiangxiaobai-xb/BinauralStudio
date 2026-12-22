@@ -1,5 +1,12 @@
 # Changelog
 
+## v37.3 — Drop, subtitles, metadata, test signal, loudness normalization
+- Drag a media file/folder/.m3u onto the window to play (Windows WM_DROPFILES).
+- Sidecar `.srt` subtitles (same basename as media) rendered on the screen.
+- Track metadata (artist · title · album) read from ffprobe tags, shown in TRANSPORT.
+- 7.1 channel test signal: pink noise on one channel at a time (PRESETS > 测试, cycles ch 1..8).
+- Loudness normalization: RMS/replay-gain style auto gain toward -18 dBFS, clamped ±12 dB (`loudnessNormalize` in settings.json).
+
 ## v37.2 — Tuning & camera presets
 - PRESETS panel (预设 button): 3 tuning preset slots (master, bass management/crossover, 12-band EQ, per-channel gain/mute/delay) and 3 desktop camera presets.
 

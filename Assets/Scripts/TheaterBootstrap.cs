@@ -41,6 +41,9 @@ namespace SpatialTheater
         bool sleepActive = false;
         float sleepPrevDb = -6f;
         float posSaveTimer = 0f;
+        List<SubtitleCue> subs = new List<SubtitleCue>();
+        int subIdx = -1;
+        public int testChannel = 1;
         public int rtWidth = 3840;
         public int rtHeight = 2160;
         float syncCooldown = 0f;
@@ -234,6 +237,7 @@ namespace SpatialTheater
 
         void Start()
         {
+            try { var dd = gameObject.AddComponent<DragDropBridge>(); dd.controller = this; } catch { }
             string[] args = Environment.GetCommandLineArgs();
             string file = null;
             for (int i = 1; i < args.Length; i++)
@@ -761,9 +765,11 @@ namespace SpatialTheater
             statusLine = "解码中…  (ESC 取消)";
             DecodeResult dr = null;
             float dp = 0f;
+            float measuredGainDb = 0f;
             Task dec = Task.Run(delegate
             {
                 dr = Decoder.Decode(info, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
+                if (dr != null && dr.ok) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
             });
             while (!dec.IsCompleted)
             {
@@ -817,6 +823,11 @@ namespace SpatialTheater
                 pcmPaths = ep;
             }
             engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
+            bool ln = SettingsStore.Current.loudnessNormalize;
+            engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
+            engine.trackMeta = info.Meta ?? "";
+            Debug.Log(string.Format("[ST][Loud] rmsGain={0:+0.0;-0.0}dB norm={1} appliedGain={2:0.000} meta='{3}'",
+                measuredGainDb, ln, engine.normGain, engine.trackMeta));
             for (int i = 0; i < engine.voices.Count; i++)
             {
                 RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
@@ -849,6 +860,10 @@ namespace SpatialTheater
 
             // ---- video screen / lyric page
             lyrics.SetTrack(path);
+            subs = SubtitleTrack.Load(path);
+            subIdx = -1;
+            if (screen != null) screen.SetSubtitle(null);
+            if (subs.Count > 0) Debug.Log("[ST][Sub] loaded cues=" + subs.Count);
             if (VideoSurface.IsVideoExtension(path))
             {
                 statusLine = "打开视频…";
@@ -1044,6 +1059,7 @@ namespace SpatialTheater
         {
             SettingsStore.Tick();
             UpdateTransport();
+            UpdateSubtitle();
             if (screen == null || screen.video == null || engine == null) return;
             VideoSurface v = screen.video;
             syncCooldown -= Time.unscaledDeltaTime;
@@ -1083,6 +1099,68 @@ namespace SpatialTheater
             {
                 if (v.IsPlaying) v.Pause();
             }
+        }
+
+        void UpdateSubtitle()
+        {
+            if (screen == null) return;
+            if (subs == null || subs.Count == 0) return;
+            if (subIdx >= 0 && engine.CurrentTime >= subs[subIdx].start && engine.CurrentTime <= subs[subIdx].end) return;
+            int found = -1;
+            float t = engine.CurrentTime;
+            for (int i = 0; i < subs.Count; i++)
+                if (t >= subs[i].start && t <= subs[i].end) { found = i; break; }
+            if (found != subIdx)
+            {
+                subIdx = found;
+                screen.SetSubtitle(found >= 0 ? subs[found].text : null);
+            }
+        }
+
+        public void PlayTestChannel(int ch)
+        {
+            if (busy || engine == null) return;
+            try
+            {
+                ch = Mathf.Clamp(ch, 1, 8);
+                string path = Path.Combine(Application.persistentDataPath, "test_signal_7.1.wav");
+                int sr = 48000, secs = 3, nch = 8, n = sr * secs;
+                using (var bw = new BinaryWriter(File.Create(path)))
+                {
+                    int dataBytes = n * nch * 2;
+                    bw.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+                    bw.Write(36 + dataBytes);
+                    bw.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+                    bw.Write(16); bw.Write((short)1); bw.Write((short)nch);
+                    bw.Write(sr); bw.Write(sr * nch * 2); bw.Write((short)(nch * 2)); bw.Write((short)16);
+                    bw.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+                    bw.Write(dataBytes);
+                    var rnd = new System.Random(ch * 1337 + 7);
+                    float lp = 0f; float[] state = new float[nch];
+                    var buf = new byte[n * nch * 2];
+                    int off = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        for (int c = 0; c < nch; c++)
+                        {
+                            short smp = 0;
+                            if (c == ch - 1)
+                            {
+                                float white = (float)(rnd.NextDouble() * 2.0 - 1.0);
+                                state[c] = 0.985f * state[c] + 0.015f * white; // rudimentary pink-ish
+                                float v = Mathf.Clamp(state[c] * 6f, -1f, 1f) * 0.25f;
+                                smp = (short)(v * 32767f);
+                            }
+                            buf[off++] = (byte)(smp & 0xFF);
+                            buf[off++] = (byte)((smp >> 8) & 0xFF);
+                        }
+                    }
+                    bw.Write(buf);
+                }
+                Debug.Log("[ST][Test] pink noise 7.1 ch" + ch + " -> " + path);
+                StartCoroutine(LoadRoutine(path, false));
+            }
+            catch (Exception e) { Debug.LogError("[ST][Test] failed: " + e.Message); }
         }
 
         void OnApplicationQuit()

@@ -18,6 +18,8 @@ namespace SpatialTheater
         public string rawLayout;
         public string layout;      // normalized layout key
         public bool supported;
+        public string title, artist, album;
+        public string Meta { get { return string.Join(" · ", new System.Collections.Generic.List<string>(new[] { artist, title, album }).FindAll(x => !string.IsNullOrEmpty(x)).ToArray()); } }
     }
 
     /// <summary>Wraps ffprobe.exe. Runs synchronously; call from a worker thread.</summary>
@@ -33,10 +35,11 @@ namespace SpatialTheater
             public string duration;
         }
 
-        [Serializable]
-        class ProbeFormat
+        [Serializable] class ProbeTags { public string title, artist, album; }
+        [Serializable] class ProbeFormat
         {
             public string duration;
+            public ProbeTags tags;
         }
 
         [Serializable]
@@ -70,7 +73,7 @@ namespace SpatialTheater
 
             string args = "-v error -select_streams a:0 " +
                           "-show_entries stream=channels,channel_layout,sample_rate,duration,codec_name " +
-                          "-show_entries format=duration -of json " + Quote(filePath);
+                          "-show_entries format=duration:format_tags=title,artist,album -of json " + Quote(filePath);
             string stdout, stderr;
             int code = Run(FfprobeExe, args, 30000, null, out stdout, out stderr);
             if (code != 0)
@@ -112,6 +115,12 @@ namespace SpatialTheater
             }
 
             info.layout = ChannelLayout.Normalize(info.rawLayout, info.channels);
+            if (res.format != null && res.format.tags != null)
+            {
+                info.title = res.format.tags.title;
+                info.artist = res.format.tags.artist;
+                info.album = res.format.tags.album;
+            }
             info.supported = ChannelLayout.IsKnown(info.layout);
             if (!info.supported)
             {
