@@ -1,0 +1,217 @@
+using UnityEngine;
+
+namespace SpatialTheater
+{
+    /// <summary>Desktop first-person rig: WASD move, mouse look, Shift sprint, ESC lock/unlock cursor.</summary>
+    public class DesktopRig : MonoBehaviour
+    {
+        public Camera cam;
+        public AudioListener listener;
+        public float eyeHeight = 1.6f;
+        public float walkSpeed = 2.4f;
+        public float runSpeed = 5.5f;
+        public float mouseSensitivity = 2.2f;
+        public float mousePositionSensitivity = 0.12f;
+        public float pitch = 0f;
+        public float yaw = 0f;
+
+        float boundX, boundZMin, boundZMax;
+        Vector3 lastMousePos;
+        bool hadLockFocus;
+        float inputLogTimer;
+        string lastInputState = "";
+        int zeroAxisFrames;
+
+        public void Build(Camera camera)
+        {
+            cam = camera;
+            listener = camera.GetComponent<AudioListener>();
+            cam.transform.SetParent(transform, false);   // camera must follow the rig!
+            boundX = RoomBuilder.Width * 0.5f - 0.35f;
+            boundZMin = RoomBuilder.BackZ + 0.5f;
+            boundZMax = RoomBuilder.FrontZ - 0.6f;
+            transform.position = new Vector3(0f, 0f, 0f);
+            transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+            cam.transform.localPosition = new Vector3(0f, eyeHeight, 0f);
+            cam.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
+            yaw = 0f;
+            pitch = 0f;
+            lastMousePos = Input.mousePosition;
+            hadLockFocus = true;
+        }
+
+        void OnEnable()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            lastMousePos = Input.mousePosition;
+            hadLockFocus = true;
+        }
+
+        void OnApplicationFocus(bool focus)
+        {
+            // Unity may drop the cursor lock when the window loses/regains focus. Restore it.
+            if (focus && hadLockFocus)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                lastMousePos = Input.mousePosition;
+                Debug.Log("[ST][Input] focus regained -> cursor relocked");
+            }
+        }
+
+        void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                bool locked = Cursor.lockState == CursorLockMode.Locked;
+                Cursor.lockState = locked ? CursorLockMode.None : CursorLockMode.Locked;
+                Cursor.visible = locked;
+                hadLockFocus = !locked;
+                lastMousePos = Input.mousePosition;
+                Debug.Log("[ST][Input] ESC -> lockState=" + Cursor.lockState);
+            }
+
+            // WASD / arrow keys
+            float h = 0f, v = 0f;
+            if (Input.GetKey(KeyCode.A)) h -= 1f;
+            if (Input.GetKey(KeyCode.D)) h += 1f;
+            if (Input.GetKey(KeyCode.W)) v += 1f;
+            if (Input.GetKey(KeyCode.S)) v -= 1f;
+            if (h != 0f || v != 0f)
+            {
+                float speed = (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ? runSpeed : walkSpeed;
+                MoveStep(h, v, speed, Time.deltaTime);
+            }
+            UpdateGround();
+
+            if (Cursor.lockState == CursorLockMode.Locked && cam != null)
+            {
+                // Standard (smoothed) mouse axes: Unity's Mouse X/Y axes already apply the
+                // Input Manager sensitivity (0.1) and smoothing; raw deltas are ~10x larger
+                // and feel jittery when sensitivity is tuned for GetAxis.
+                float mx = Input.GetAxis("Mouse X");
+                float my = Input.GetAxis("Mouse Y");
+                if (mx != 0f || my != 0f)
+                {
+                    TurnStep(mx * mouseSensitivity, -my * mouseSensitivity);
+                    zeroAxisFrames = 0;
+                    lastMousePos = Input.mousePosition;
+                }
+                else if (++zeroAxisFrames > 15)
+                {
+                    // Fallback for environments where relative mouse deltas are not delivered
+                    // while the cursor is locked (remote desktop / virtual display / game viewers):
+                    // use raw mousePosition deltas while locked.
+                    Vector3 mp = Input.mousePosition;
+                    Vector3 d = mp - lastMousePos;
+                    if (d.sqrMagnitude > 0.0001f)
+                        TurnStep(d.x * mousePositionSensitivity, -d.y * mousePositionSensitivity);
+                    lastMousePos = mp;
+                }
+                else
+                {
+                    lastMousePos = Input.mousePosition;
+                }
+            }
+            else
+            {
+                lastMousePos = Input.mousePosition;
+                zeroAxisFrames = 0;
+            }
+
+            // Right mouse button drag: look works even when cursor is unlocked (UI mode / remote tools).
+            if (cam != null && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButton(1))
+            {
+                Vector3 mp = Input.mousePosition;
+                Vector3 d = mp - lastMousePos;
+                if (d.sqrMagnitude > 0.0001f)
+                    TurnStep(d.x * mousePositionSensitivity, -d.y * mousePositionSensitivity);
+                lastMousePos = mp;
+            }
+
+            // Shift+Q/E keyboard turn (plain Q/E is the crossover shortcut in TheaterUI).
+            if (cam != null)
+            {
+                float turn = 0f;
+                if (Input.GetKey(KeyCode.Q) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))) turn -= 1f;
+                if (Input.GetKey(KeyCode.E) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))) turn += 1f;
+                if (turn != 0f) TurnStep(turn * 90f * Time.deltaTime, 0f);
+            }
+
+            // Input diagnostics (every 3 s, only when something is unusual or on first frames).
+            inputLogTimer += Time.unscaledDeltaTime;
+            if (inputLogTimer >= 3f)
+            {
+                inputLogTimer = 0f;
+                string st = string.Format("lock={0} focus={1} mouseX={2:F2} mouseY={3:F2} mpos={4}",
+                    Cursor.lockState, Application.isFocused,
+                    Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y"),
+                    Input.mousePosition);
+                if (st != lastInputState)
+                {
+                    lastInputState = st;
+                    Debug.Log("[ST][Input] " + st);
+                }
+            }
+        }
+
+        /// <summary>Same movement code path used by WASD (also driven by the -stdemo walk).</summary>
+        public void MoveStep(float h, float v, float speed, float dt)
+        {
+            Vector3 pos = transform.position;
+            Vector3 fwd = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            Vector3 right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            Vector3 dir = fwd * v + right * h;
+            if (dir.sqrMagnitude > 0.0001f) dir.Normalize();
+            pos += dir * speed * dt;
+            var oc = OceanScene.Instance;
+            if (oc != null && oc.isOcean)
+            {
+                // free roam the beach: soft shore boundary + walkable ground following
+                pos.x = Mathf.Clamp(pos.x, -44f, 44f);
+                pos.z = Mathf.Clamp(pos.z, -48f, 22f);
+                if (oc.GroundHeight(pos.x, pos.z) < -0.95f) return;   // too deep to wade
+                pos.y = Mathf.Lerp(transform.position.y, oc.GroundHeight(pos.x, pos.z), 1f - Mathf.Exp(-12f * dt));
+                transform.position = pos;
+                return;
+            }
+            pos.x = Mathf.Clamp(pos.x, -boundX, boundX);
+            pos.z = Mathf.Clamp(pos.z, boundZMin, boundZMax);
+            pos.y = Mathf.Lerp(transform.position.y, 0f, 1f - Mathf.Exp(-12f * dt));
+            transform.position = pos;
+        }
+
+        void UpdateGround()
+        {
+            var oc = OceanScene.Instance;
+            if (oc == null || !oc.isOcean) return;
+            float gh = oc.GroundHeight(transform.position.x, transform.position.z);
+            if (gh < -0.95f) gh = -0.9f;
+            Vector3 p = transform.position;
+            p.y = Mathf.Lerp(p.y, gh, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            transform.position = p;
+        }
+
+        public void TurnStep(float dYaw, float dPitch)
+        {
+            yaw += dYaw;
+            pitch = Mathf.Clamp(pitch + dPitch, -80f, 80f);
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (cam != null) cam.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        public void ApplyPose(float x, float z, float newYaw, float newPitch)
+        {
+            var oc = OceanScene.Instance;
+            if (oc != null && oc.isOcean)
+            {
+                float cx = Mathf.Clamp(x, -44f, 44f), cz = Mathf.Clamp(z, -48f, 22f);
+                transform.position = new Vector3(cx, Mathf.Max(-0.9f, oc.GroundHeight(cx, cz)), cz);
+            }
+            else transform.position = new Vector3(Mathf.Clamp(x, -boundX, boundX), 0f, Mathf.Clamp(z, boundZMin, boundZMax));
+            yaw = newYaw;
+            TurnStep(0f, newPitch - pitch);
+        }
+    }
+}

@@ -1,0 +1,226 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace SpatialTheater
+{
+    public class DecodeResult
+    {
+        public bool ok;
+        public bool canceled;
+        public string error;
+        public string dir;
+        public string[] pcmPaths;
+        public int totalSamples;
+        public bool fromCache;
+    }
+
+    /// <summary>
+    /// Splits a multichannel source into 48k mono raw PCM (f32le, 32-bit float) files, one per channel,
+    /// using a single ffmpeg channelsplit call -> %TEMP%/SpatialTheater/&lt;hash&gt;/chN.pcm.
+    /// Files are then streamed from disk (see StreamingPcm) so long movies stay memory-flat.
+    /// Call Decode() from a worker thread.
+    /// </summary>
+    public static class Decoder
+    {
+        const string CacheVersion = "v4-pcmf32";
+        public const int SampleRate = 48000;
+
+        public static string CacheRoot
+        {
+            get { return Path.Combine(Path.GetTempPath(), "SpatialTheater"); }
+        }
+
+        public static string HashFor(MediaInfo info)
+        {
+            var fi = new FileInfo(info.path);
+            string key = CacheVersion + "|" + info.path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks +
+                         "|" + info.channels + "|" + info.layout;
+            using (var md5 = MD5.Create())
+            {
+                byte[] h = md5.ComputeHash(Encoding.UTF8.GetBytes(key));
+                var sb = new StringBuilder();
+                for (int i = 0; i < 8; i++) sb.Append(h[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        public static bool TryGetCache(MediaInfo info, out string dir, out string[] pcmPaths, out int totalSamples)
+        {
+            dir = Path.Combine(CacheRoot, HashFor(info));
+            pcmPaths = null;
+            totalSamples = 0;
+            string stamp = Path.Combine(dir, "cache.txt");
+            if (!File.Exists(stamp)) return false;
+            string text;
+            try { text = File.ReadAllText(stamp).Trim(); } catch { return false; }
+            string[] parts = text.Split('|');
+            if (parts.Length < 3) return false;
+            int ch, samples;
+            if (!int.TryParse(parts[0], out ch) || ch != info.channels) return false;
+            if (parts[1] != info.layout) return false;
+            if (!int.TryParse(parts[2], out samples) || samples <= 0) return false;
+            long expected = (long)samples * 4L;
+            var paths = new string[info.channels];
+            for (int i = 0; i < info.channels; i++)
+            {
+                string p = Path.Combine(dir, "ch" + i + ".pcm");
+                if (!File.Exists(p) || new FileInfo(p).Length != expected) return false;
+                paths[i] = p;
+            }
+            pcmPaths = paths;
+            totalSamples = samples;
+            return true;
+        }
+
+        /// <summary>Blocking decode (ffmpeg channelsplit -> raw f32le per channel). onProgress receives 0..1.</summary>
+        public static DecodeResult Decode(MediaInfo info, Action<float> onProgress, Func<bool> shouldCancel)
+        {
+            var result = new DecodeResult();
+            string dir;
+            string[] cached;
+            int cachedSamples;
+            if (TryGetCache(info, out dir, out cached, out cachedSamples))
+            {
+                result.ok = true;
+                result.dir = dir;
+                result.pcmPaths = cached;
+                result.totalSamples = cachedSamples;
+                result.fromCache = true;
+                if (onProgress != null) onProgress(1f);
+                return result;
+            }
+
+            if (!File.Exists(MediaProbe.FfmpegExe))
+            {
+                result.error = "缺少 " + MediaProbe.FfmpegExe;
+                return result;
+            }
+
+            dir = Path.Combine(CacheRoot, HashFor(info));
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.CreateDirectory(dir);
+            }
+            catch (Exception e)
+            {
+                result.error = "无法创建缓存目录: " + e.Message;
+                return result;
+            }
+
+            // channelsplit wants the ffmpeg channel layout name.
+            // Parenthesized names such as 5.1(side) must be quoted inside the filtergraph.
+            string layoutName = info.layout;
+            string filter = "[0:a:0]channelsplit=channel_layout='" + layoutName + "'";
+            for (int i = 0; i < info.channels; i++) filter += "[c" + i + "]";
+
+            var sb = new StringBuilder();
+            sb.Append("-hide_banner -v error -nostats -y -progress pipe:1 -vn -sn -dn ");
+            sb.Append("-i ").Append(MediaProbe.Quote(info.path)).Append(" ");
+            sb.Append("-filter_complex ").Append(MediaProbe.Quote(filter)).Append(" ");
+            for (int i = 0; i < info.channels; i++)
+            {
+                string outp = Path.Combine(dir, "ch" + i + ".pcm");
+                sb.Append("-map \"[c").Append(i).Append("]\" -ac 1 -ar ").Append(SampleRate)
+                  .Append(" -c:a pcm_f32le -f f32le ")
+                  .Append(MediaProbe.Quote(outp)).Append(" ");
+            }
+
+            double duration = info.duration;
+            long lastReport = 0;
+            string stdout, stderr;
+            bool canceled;
+            int code = MediaProbe.Run(MediaProbe.FfmpegExe, sb.ToString(), 7200000, line =>
+            {
+                float p = -1f;
+                int eq = line.IndexOf('=');
+                if (eq > 0 && duration > 0.01)
+                {
+                    string k = line.Substring(0, eq).Trim();
+                    string v = line.Substring(eq + 1).Trim();
+                    long us;
+                    if ((k == "out_time_us" || k == "out_time_ms") && long.TryParse(v, out us) && us >= 0)
+                    {
+                        p = (float)Math.Min(1.0, us / 1e6 / duration);
+                    }
+                    else if (k == "progress" && v == "end")
+                    {
+                        p = 1f;
+                    }
+                }
+                if (p >= 0f && onProgress != null)
+                {
+                    long now = Environment.TickCount;
+                    if (now - lastReport > 120 || p >= 1f)
+                    {
+                        lastReport = now;
+                        onProgress(p);
+                    }
+                }
+            }, out stdout, out stderr, shouldCancel, out canceled);
+
+            if (canceled)
+            {
+                result.canceled = true;
+                result.error = "已取消";
+                TryDeleteDir(dir);
+                return result;
+            }
+
+            if (code != 0)
+            {
+                result.error = "ffmpeg 解码失败(" + code + "): " + Trim(stderr, 600);
+                TryDeleteDir(dir);
+                return result;
+            }
+
+            var paths = new string[info.channels];
+            long size0 = -1;
+            for (int i = 0; i < info.channels; i++)
+            {
+                string p = Path.Combine(dir, "ch" + i + ".pcm");
+                if (!File.Exists(p))
+                {
+                    result.error = "拆声道输出缺失: " + p;
+                    TryDeleteDir(dir);
+                    return result;
+                }
+                long len = new FileInfo(p).Length;
+                if (len < 4 || (len & 3) != 0)
+                {
+                    result.error = "拆声道输出为空: " + p;
+                    TryDeleteDir(dir);
+                    return result;
+                }
+                if (size0 < 0) size0 = len;
+                else if (len != size0) size0 = Math.Min(size0, len);
+                paths[i] = p;
+            }
+
+            int totalSamples = (int)(size0 / 4);
+            try { File.WriteAllText(Path.Combine(dir, "cache.txt"), info.channels + "|" + info.layout + "|" + totalSamples); }
+            catch { }
+
+            result.ok = true;
+            result.dir = dir;
+            result.pcmPaths = paths;
+            result.totalSamples = totalSamples;
+            if (onProgress != null) onProgress(1f);
+            return result;
+        }
+
+        static void TryDeleteDir(string dir)
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+        }
+
+        static string Trim(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Trim();
+            return s.Length <= max ? s : s.Substring(s.Length - max);
+        }
+    }
+}

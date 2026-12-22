@@ -1,0 +1,35 @@
+# Unity
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/Build/
+/Build_prev_*/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+sysinfo.txt
+
+# release archives / local artifacts
+/SpatialTheater_v*.zip
+/logs/shots/
+*.tmp
+*.bak
+
+# large third-party binaries (too big for plain git; install separately / see README)
+/Assets/StreamingAssets/ffmpeg/*.exe
+/Assets/Plugins/SteamAudio/
+# test media
+/testaudio/
+/Assets/StreamingAssets/Audio/
+
+# vendored ffmpeg binaries (see README for how to fetch)
+/vendor/win64/*.exe

@@ -1,0 +1,1781 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace SpatialTheater
+{
+    /// <summary>
+    /// World-space mixing console (per-channel volume/mute + master) and the in-app file browser.
+    /// Built entirely from code so the scene stays tiny. Visuals follow the Apple dark-mode
+    /// design tokens in UiKit (rounded cards, capsule switches, thin sliders, pill buttons).
+    /// </summary>
+    public class TheaterUI : MonoBehaviour
+    {
+        public class Row
+        {
+            public GameObject root;
+            public Image bg;
+            public UiSlider bar;       // dB slider: -12..+6 dB
+            public Text val;           // "+3.0 dB"
+            public Image muteImg;
+            public Text muteTxt;
+            public Text delayTxt;
+            public RectTransform meterFill;
+            public Image meterImg;
+            public Text meterTxt;
+            public float shownDb = 999f;
+            public float shownDelay = 999f;
+            public int shownMeterDb = -999;
+            public bool shownMuted = false;
+            public bool shownSelected = false;
+        }
+
+        class RowClick : MonoBehaviour, IPointerClickHandler
+        {
+            public int index;
+            public Action<int> onClick;
+            public void OnPointerClick(PointerEventData e) { if (onClick != null) onClick(index); }
+        }
+
+        public AudioEngine engine;
+        public TheaterBootstrap controller;
+
+        Canvas mixerCanvas;
+        Canvas browserCanvas;
+        Image mixBg;
+        RectTransform mixRoot;
+        RectTransform spatialCard, bassCard;
+        Text fileText, timeText, stateText, hintText, hintText2, masterValText, statusBig, modeText;
+        Text chTitle, chCount;
+        RectTransform progressFill;
+        UiSlider masterBar;
+        Image masterMuteImg;
+        Text masterMuteText;
+        Text masterLabel;
+        UiToggle bassToggle;
+        Text crossoverText;
+        Text bassInfo;
+        UiSlider rangeBar;
+        Text rangeValText;
+        UiSlider reverbBar;
+        Text reverbValText;
+        UiToggle allChToggle;
+        Text allChLabel;
+        UiToggle spkToggle;
+        Text spkLabel;
+        UiToggle followToggle;
+        Text followLabel;
+        UiToggle lyricsToggle;
+        Canvas crossCanvas;
+        UiSlider crossBar;
+        Text crossHzText, crossGearText;
+        Image[] crossTicks;
+        Canvas eqCanvas;
+        UiSlider[] eqBars = new UiSlider[AudioEngine.EqBandCount];
+        Text[] eqVals = new Text[AudioEngine.EqBandCount];
+        Image[] eqRowBg = new Image[AudioEngine.EqBandCount];
+        int eqSel = 2;
+        Text screenBtnText;
+        Text sceneBtnText;
+        UiSlider waveBar;
+        Text waveValText;
+        float shownWave = -1f;
+        float shownRange = -1f;
+        float shownReverb = -1f;
+        bool seeking = false;
+        float seekPreviewT = 0f;
+        const string DrivesView = "::drives::";
+        const string NetView = "::net::";
+        // async network listing (never block the UI thread on SMB timeouts)
+        volatile bool netBusy = false;
+        volatile bool netReady = false;
+        volatile int netGen = 0;
+        string netPendingDir = null;
+        List<string> netResult = null;
+        readonly object netLock = new object();
+        // Windows common file dialog (network shares / any folder) run on a background thread
+        volatile bool sysDialogBusy = false;
+        volatile bool sysDialogReady = false;
+        string sysDialogPath = null;
+        readonly object sysDialogLock = new object();
+        float meterTimer = 0f;
+        float lastLevelLog = -99f;
+        // panel placement (world-space drag + Tab summon)
+        bool summoned = false;
+        bool panelDragging = false;
+        Canvas dragCanvas;
+        Vector3 lastPanelPos = new Vector3(1.46f, 1.00f, 1.85f);
+        Vector3 lastPanelRot = new Vector3(18f, 0f, 0f);
+        Vector3 savedPos, savedRot;
+        Plane dragPlane;
+        Vector3 dragOffset;
+
+        readonly List<Row> rows = new List<Row>();
+        int selected = 0;
+
+        // ---- browser state
+        bool browserOpen = false;
+        string curDir = "";
+        readonly List<string> entries = new List<string>();
+        int page = 0;
+        const int PageSize = 12;
+        Text browserPathText, browserPageText;
+        readonly Button[] entryBtns = new Button[PageSize];
+        readonly Text[] entryTexts = new Text[PageSize];
+
+        // ---- layout constants (1000x940 top-left canvas coordinates)
+        const float CanvasW = 1000f;
+        const float CanvasH = 940f;
+        const float Pad = 20f;
+        const float RowTop = 150f;
+        const float RowH = 38f;
+        const float RowStep = 42f;
+        const float SpatialH = 198f;
+        const float BassH = 64f;
+
+        const string HintKeys = "空格 播放/暂停 · R 重播 · ←/→ ±5s · [ ] 选通道 · -/= ±1dB · M 主静音";
+        const string HintKeys2 = "Z/X 距离感 · Q/E EQ ±1dB · 1-8 静音 · O 打开文件 · V 桌面/VR · ESC 鼠标 · 延迟自动对齐最远声道 ±0.5ms 微调";
+
+        static readonly string[] Exts =
+        {
+            ".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".ac3", ".dts", ".mka",
+            ".mp4", ".mkv", ".mov", ".webm", ".ts", ".m2ts", ".m4v"
+        };
+
+        // ------------------------------------------------------------- construction
+
+        public void Build(AudioEngine eng, TheaterBootstrap ctl)
+        {
+            engine = eng;
+            controller = ctl;
+            BuildMixer();
+            BuildBrowser();
+            BuildCrossoverPanel();
+            BuildEqPanel();
+            ApplySavedPanelPose();
+            browserCanvas.gameObject.SetActive(false);
+            RefreshAll();
+        }
+
+        static RectTransform StretchChild(Transform parent, string name, Color c, Sprite sprite = null)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            var img = go.AddComponent<Image>();
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Sliced;
+            }
+            img.color = c;
+            img.raycastTarget = false;
+            return rt;
+        }
+
+        static void SetBarT(RectTransform fill, float t)
+        {
+            if (fill == null) return;
+            fill.anchorMin = new Vector2(0f, 0f);
+            fill.anchorMax = new Vector2(Mathf.Clamp01(t), 1f);
+            fill.offsetMin = Vector2.zero;
+            fill.offsetMax = Vector2.zero;
+        }
+
+        void BuildMixer()
+        {
+            // control desk: lower-right of the view, tilted back so it faces the eyes
+            // (keeps the centre of the video screen clear)
+            mixerCanvas = UiKit.WorldCanvas("MixerCanvas", new Vector3(1.46f, 1.00f, 1.85f),
+                Quaternion.Euler(18f, 0f, 0f), 0.0016f, CanvasW, CanvasH, transform);
+            mixRoot = (RectTransform)mixerCanvas.transform;
+
+            mixBg = UiKit.Rounded(mixRoot, "Bg", 0, 0, CanvasW, 660, 18, UiKit.PanelBg);
+            mixBg.raycastTarget = true;
+
+            // ---- header: file name, time, state, hairline progress
+            fileText = UiKit.Label(mixRoot, "File", "未加载文件", 22, Pad, 10, 560, 32, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            timeText = UiKit.Label(mixRoot, "Time", "00:00 / 00:00", 16, 584, 13, 210, 26, UiKit.TextMain, TextAnchor.MiddleRight);
+            stateText = UiKit.Label(mixRoot, "State", "", 13, 804, 15, 176, 24, UiKit.TextDim, TextAnchor.MiddleRight);
+
+            var pbg = UiKit.Pill(mixRoot, "ProgressBg", Pad, 48, 960, 4, UiKit.TrackBg);
+            pbg.raycastTarget = false;
+            progressFill = StretchChild(pbg.transform, "Fill", UiKit.Accent, UiKit.Capsule(4));
+            SetProgress(0f);
+
+            var divider = UiKit.Place(mixRoot, "Divider", Pad, 60, 960, 1);
+            var divImg = divider.gameObject.AddComponent<Image>();
+            divImg.color = UiKit.Divider;
+            divImg.raycastTarget = false;
+
+            // ---- drag handle: invisible hit strip over the header + small grabber pill
+            var handleGo = new GameObject("DragHandle", typeof(RectTransform));
+            var hrt = (RectTransform)handleGo.transform;
+            hrt.SetParent(mixRoot, false);
+            hrt.anchorMin = hrt.anchorMax = new Vector2(0f, 1f);
+            hrt.pivot = new Vector2(0f, 1f);
+            hrt.anchoredPosition = new Vector2(0f, 0f);
+            hrt.sizeDelta = new Vector2(CanvasW, 36f);
+            var himg = handleGo.AddComponent<Image>();
+            himg.color = new Color(0f, 0f, 0f, 0f);
+            himg.raycastTarget = true;
+            var pd = handleGo.AddComponent<PanelDrag>();
+            pd.ui = this;
+            var grip = UiKit.Pill(mixRoot, "Grip", 472, 4, 56, 5, new Color(1f, 1f, 1f, 0.30f));
+            grip.raycastTarget = false;
+
+            // ---- seek hit area over the hairline progress bar (click / drag to jump)
+            var phit = UiKit.Place(mixRoot, "ProgressHit", Pad, 36, 960, 26);
+            var phImg = phit.gameObject.AddComponent<Image>();
+            phImg.color = new Color(0f, 0f, 0f, 0f);
+            phImg.raycastTarget = true;
+            var seekArea = phit.gameObject.AddComponent<UiSeekArea>();
+            seekArea.onPreview = OnSeekPreview;
+            seekArea.onCommit = OnSeekCommit;
+
+            // ---- master row card
+            var masterCard = UiKit.Rounded(mixRoot, "MasterCard", Pad, 68, 960, 52, 14, UiKit.CardBg);
+            masterLabel = UiKit.Label(masterCard.transform, "Label", "主音量  MASTER", 15, 16, 0, 140, 52, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            masterBar = UiKit.Slider(masterCard.transform, "MasterBar", 150, 8, 388, 36, 0f, 40f, OnMasterChanged);
+            masterBar.fillImage.color = Color.white;
+            masterBar.value = engine != null ? Mathf.Clamp(engine.masterDb + 40f, 0f, 40f) : 34f;
+            masterBar.SetValue(masterBar.value);
+            masterValText = UiKit.Label(masterCard.transform, "MasterVal", "-6.0 dB", 16, 540, 0, 88, 52, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            var mm = UiKit.Button(masterCard.transform, "MasterMute", "MUTE", 12, 640, 12, 66, 28, OnMasterMuteClicked);
+            masterMuteImg = mm.GetComponent<Image>();
+            masterMuteText = mm.transform.Find("Label").GetComponent<Text>();
+
+            UiKit.Button(masterCard.transform, "OpenFile", "打开文件  O", 14, 718, 10, 226, 32, OnOpenFileClicked);
+
+            // ---- section title: channels
+            chTitle = UiKit.Label(mixRoot, "ChTitle", "声道  CHANNELS", 13, 24, 128, 300, 20, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            chCount = UiKit.Label(mixRoot, "ChCount", "", 12, 760, 128, 220, 20, UiKit.TextFaint, TextAnchor.MiddleRight);
+
+            // ---- channel rows root
+            var rowsRoot = new GameObject("Rows", typeof(RectTransform));
+            var rr = (RectTransform)rowsRoot.transform;
+            rr.SetParent(mixRoot, false);
+            rr.anchorMin = rr.anchorMax = new Vector2(0f, 1f);
+            rr.pivot = new Vector2(0f, 1f);
+            rr.anchoredPosition = Vector2.zero;
+            rr.sizeDelta = new Vector2(CanvasW, CanvasH);
+
+            // ---- SPATIAL card (range / reverb / all-channels)
+            spatialCard = UiKit.Rounded(mixRoot, "SpatialCard", Pad, 0, 960, SpatialH, 18, UiKit.CardBg).rectTransform;
+            var sc = spatialCard;
+            UiKit.Label(sc, "Title", "空间  SPATIAL", 13, 16, 8, 200, 20, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            var sbtn = UiKit.Button(sc, "ScreenMode", "窗口化", 12, 206, 0, 96, 30, OnScreenModeClicked);
+            screenBtnText = sbtn.transform.Find("Label").GetComponent<Text>();
+            var scbtn = UiKit.Button(sc, "SceneMode", "场景: 影院", 12, 306, 0, 112, 30, OnSceneModeClicked);
+            sceneBtnText = scbtn.transform.Find("Label").GetComponent<Text>();
+            spkLabel = UiKit.Label(sc, "SpkLabel", "音箱显示 SPK VIS", 13, 420, 3, 150, 32, UiKit.TextDim, TextAnchor.MiddleRight);
+            spkToggle = UiKit.Toggle(sc, "SpkToggle", 576, 4, SettingsStore.Current.speakerVisible, OnSpeakerToggleValue);
+            allChLabel = UiKit.Label(sc, "AllChLabel", "全声道 ALL CH", 13, 700, 3, 188, 32, UiKit.TextDim, TextAnchor.MiddleRight);
+            allChToggle = UiKit.Toggle(sc, "AllChToggle", 894, 4, false, OnAllChannelToggleValue);
+
+            UiKit.Label(sc, "RangeLabel", "距离感  RANGE", 15, 16, 32, 140, 36, UiKit.TextMain);
+            rangeBar = UiKit.Slider(sc, "RangeBar", 158, 32, 650, 36, AudioEngine.RangeMin, AudioEngine.RangeMax, OnRangeChanged);
+            rangeValText = UiKit.Label(sc, "RangeVal", "1.00x", 16, 820, 32, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
+            float rv = engine != null ? Mathf.Clamp(engine.rangeScale, AudioEngine.RangeMin, AudioEngine.RangeMax) : 1f;
+            rangeBar.SetValue(rv);
+            rangeValText.text = rv.ToString("0.00") + "x";
+            shownRange = rv;
+
+            UiKit.Label(sc, "ReverbLabel", "混响  REVERB", 15, 16, 72, 140, 36, UiKit.TextMain);
+            reverbBar = UiKit.Slider(sc, "ReverbBar", 158, 72, 650, 36, AudioEngine.ReverbMin, AudioEngine.ReverbMax, OnReverbChanged);
+            reverbValText = UiKit.Label(sc, "ReverbVal", "45%", 16, 820, 72, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
+            float rvb = engine != null ? Mathf.Clamp01(engine.reverbMix) : 0.45f;
+            reverbBar.SetValue(rvb);
+            reverbValText.text = Mathf.RoundToInt(rvb * 100f) + "%";
+            shownReverb = rvb;
+
+            UiKit.Label(sc, "FollowLabel", "跟随相机  FOLLOW", 15, 16, 112, 150, 36, UiKit.TextMain);
+            followToggle = UiKit.Toggle(sc, "FollowToggle", 158, 116, SettingsStore.Current.speakerFollowCamera, OnFollowToggleValue);
+            UiKit.Label(sc, "FollowHint", "开: 音箱随视角整体移动   关: 回到世界固定位置", 12, 232, 112, 600, 36, UiKit.TextDim);
+
+            UiKit.Label(sc, "WaveLabel", "浪高  WAVE", 15, 16, 152, 140, 36, UiKit.TextMain);
+            waveBar = UiKit.Slider(sc, "WaveBar", 158, 152, 650, 36, 0.15f, 1.5f, OnWaveChanged);
+            waveValText = UiKit.Label(sc, "WaveVal", "0.31", 16, 820, 152, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
+            float wv0 = Mathf.Clamp(SettingsStore.Current.waveHeight, 0.15f, 1.5f);
+            waveBar.SetValue(wv0);
+            waveValText.text = wv0.ToString("0.00");
+            shownWave = wv0;
+
+            // ---- BASS card
+            bassCard = UiKit.Rounded(mixRoot, "BassCard", Pad, 0, 960, BassH, 18, UiKit.CardBg).rectTransform;
+            UiKit.Label(bassCard, "BassLabel", "低音管理  BASS", 15, 16, 0, 140, BassH, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            bassToggle = UiKit.Toggle(bassCard, "BassToggle", 158, 16, false, OnBassToggleValue);
+            var cb = UiKit.Button(bassCard, "Crossover", "分频 80 Hz", 13, 222, 16, 130, 32, OnCrossoverCycle);
+            crossoverText = cb.transform.Find("Label").GetComponent<Text>();
+            bassInfo = UiKit.Label(bassCard, "BassInfo", "", 12, 366, 0, 300, BassH, UiKit.TextDim, TextAnchor.MiddleLeft);
+            UiKit.Label(bassCard, "LyricsLabel", "歌词  LYRICS", 13, 676, 0, 168, BassH, UiKit.TextDim, TextAnchor.MiddleRight);
+            lyricsToggle = UiKit.Toggle(bassCard, "LyricsToggle", 856, 16, SettingsStore.Current.showLyrics, OnLyricsToggleValue);
+
+            // ---- footer
+            hintText = UiKit.Label(mixRoot, "Hint", HintKeys, 12, Pad, 0, 740, 18, UiKit.TextDim);
+            modeText = UiKit.Label(mixRoot, "Mode", "模式: 桌面", 12, 780, 0, 200, 18, UiKit.TextFaint, TextAnchor.MiddleRight);
+            hintText2 = UiKit.Label(mixRoot, "Hint2", HintKeys2, 12, Pad, 0, 960, 18, UiKit.TextFaint);
+
+            statusBig = UiKit.Label(mixRoot, "StatusBig", "", 28, 0, 420, 1000, 70, UiKit.TextMain, TextAnchor.MiddleCenter, false, true);
+            statusBig.gameObject.SetActive(false);
+
+            LayoutSections(0);
+        }
+
+        /// <summary>Standalone 12-detent crossover control panel (drag it anywhere).</summary>
+        void BuildCrossoverPanel()
+        {
+            const float W = 430f, H = 256f;
+            crossCanvas = UiKit.WorldCanvas("CrossCanvas",
+                new Vector3(SettingsStore.Current.crossPosX, SettingsStore.Current.crossPosY, SettingsStore.Current.crossPosZ),
+                Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)crossCanvas.transform;
+
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+
+            // drag handle (top strip) + grip pill
+            var handleGo = new GameObject("DragHandle", typeof(RectTransform));
+            var hrt = (RectTransform)handleGo.transform;
+            hrt.SetParent(root, false);
+            hrt.anchorMin = hrt.anchorMax = new Vector2(0f, 1f);
+            hrt.pivot = new Vector2(0f, 1f);
+            hrt.anchoredPosition = Vector2.zero;
+            hrt.sizeDelta = new Vector2(W, 40f);
+            var himg = handleGo.AddComponent<Image>();
+            himg.color = new Color(0f, 0f, 0f, 0f);
+            himg.raycastTarget = true;
+            var pd = handleGo.AddComponent<PanelDrag>();
+            pd.ui = this;
+            pd.target = crossCanvas;
+            var grip = UiKit.Pill(root, "Grip", 190, 4, 50, 5, new Color(1f, 1f, 1f, 0.30f));
+            grip.raycastTarget = false;
+
+            UiKit.Label(root, "Title", "低音分频  CROSSOVER", 13, 18, 8, 260, 24, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            crossHzText = UiKit.Label(root, "Hz", "80 Hz", 40, 18, 32, 240, 54, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            crossGearText = UiKit.Label(root, "Gear", "3 / 12", 15, 270, 52, 144, 30, UiKit.TextDim, TextAnchor.MiddleRight);
+
+            crossBar = UiKit.Slider(root, "CrossBar", 22, 96, 386, 40, 0f, Crossovers.Length - 1, OnCrossSliderChanged);
+            crossTicks = new Image[Crossovers.Length];
+            float usable = 386f - 20f;   // width minus slider padX*2
+            for (int i = 0; i < Crossovers.Length; i++)
+            {
+                float x = 22f + 10f + usable * i / (Crossovers.Length - 1);
+                var tick = UiKit.Place(root, "Tick" + i, x - 1f, 140f, 2f, 8f);
+                var ti = tick.gameObject.AddComponent<Image>();
+                ti.color = new Color(1f, 1f, 1f, 0.22f);
+                ti.raycastTarget = false;
+                crossTicks[i] = ti;
+            }
+            UiKit.Label(root, "Min", "40 Hz", 11, 18, 152, 80, 20, UiKit.TextFaint);
+            UiKit.Label(root, "Max", "200 Hz", 11, 332, 152, 80, 20, UiKit.TextFaint, TextAnchor.MiddleRight);
+
+            UiKit.Button(root, "Prev", "−", 20, 18, 194, 96, 42, delegate { StepCrossover(-1); }, false);
+            UiKit.Label(root, "Hint", "Q / E 切换挡位", 12, 114, 194, 202, 42, UiKit.TextDim, TextAnchor.MiddleCenter);
+            UiKit.Button(root, "Next", "+", 20, 316, 194, 96, 42, delegate { StepCrossover(1); }, false);
+
+            RefreshBassUI();
+        }
+
+        /// <summary>Standalone 12-band full-range equalizer panel (20 Hz .. 16 kHz, two columns of six).</summary>
+        void BuildEqPanel()
+        {
+            const int NB = AudioEngine.EqBandCount;
+            const float W = 470f, H = 306f;
+            SettingsData st = SettingsStore.Current;
+            eqCanvas = UiKit.WorldCanvas("EqCanvas", new Vector3(st.eqPosX, st.eqPosY, st.eqPosZ),
+                Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)eqCanvas.transform;
+
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+
+            var handleGo = new GameObject("DragHandle", typeof(RectTransform));
+            var hrt = (RectTransform)handleGo.transform;
+            hrt.SetParent(root, false);
+            hrt.anchorMin = hrt.anchorMax = new Vector2(0f, 1f);
+            hrt.pivot = new Vector2(0f, 1f);
+            hrt.anchoredPosition = Vector2.zero;
+            hrt.sizeDelta = new Vector2(W, 36f);
+            var himg = handleGo.AddComponent<Image>();
+            himg.color = new Color(0f, 0f, 0f, 0f);
+            himg.raycastTarget = true;
+            var pd = handleGo.AddComponent<PanelDrag>();
+            pd.ui = this;
+            pd.target = eqCanvas;
+            var grip = UiKit.Pill(root, "Grip", 210, 4, 50, 5, new Color(1f, 1f, 1f, 0.30f));
+            grip.raycastTarget = false;
+
+            UiKit.Label(root, "Title", "均衡器  EQUALIZER  12 段", 13, 18, 8, 300, 24, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(root, "Reset", "重置", 11, 378, 5, 74, 26, delegate { ResetEq(); });
+
+            eqSel = Mathf.Clamp(st.eqBand, 0, NB - 1);
+            for (int i = 0; i < NB; i++)
+            {
+                int bi = i;
+                int col = i / 6;
+                int rowIdx = i % 6;
+                float x = 12f + col * 228f;
+                float y = 38f + rowIdx * 40f;
+                var row = UiKit.Rounded(root, "Row" + i, x, y, 218f, 36f, 9, UiKit.CardBg);
+                eqRowBg[i] = row;
+                row.raycastTarget = true;
+                var bc = row.gameObject.AddComponent<BandClick>();
+                bc.index = i;
+                bc.onClick = SelectEqBand;
+
+                UiKit.Label(row.transform, "Freq", EqFreqLabel(i), 11, 6f, 0f, 52f, 36f, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+                eqBars[i] = UiKit.Slider(row.transform, "Bar", 60f, 0f, 106f, 36f, -12f, 12f,
+                    delegate (float v) { OnEqSlider(bi, v); });
+                eqVals[i] = UiKit.Label(row.transform, "Val", "+0.0", 11, 168f, 0f, 46f, 36f, UiKit.TextMain, TextAnchor.MiddleRight);
+            }
+
+            UiKit.Label(root, "Hint", "Q / E 调选中频段 ±1 dB · 点击频段切换", 11, 16f, 278f, W - 32f, 22f, UiKit.TextFaint, TextAnchor.MiddleCenter);
+            RefreshEqUI();
+        }
+
+        static string EqFreqLabel(int i)
+        {
+            float f = AudioEngine.EqBands[i];
+            if (f >= 1000f) return (f / 1000f).ToString("0.#") + "K";
+            return Mathf.RoundToInt(f) + "";
+        }
+
+        void SelectEqBand(int i)
+        {
+            eqSel = Mathf.Clamp(i, 0, AudioEngine.EqBandCount - 1);
+            SettingsStore.Current.eqBand = eqSel;
+            SettingsStore.MarkDirty();
+            RefreshEqUI();
+            Debug.Log("[ST][EQ] selected band " + (eqSel + 1) + "/" + AudioEngine.EqBandCount + " (" + AudioEngine.EqBands[eqSel] + "Hz)");
+        }
+
+        void OnEqSlider(int band, float v)
+        {
+            if (engine == null) return;
+            float db = Mathf.Round(v * 2f) / 2f;
+            eqSel = band;
+            SettingsStore.Current.eqBand = eqSel;
+            engine.SetEqGain(band, db);
+            RefreshEqUI();
+        }
+
+        public void AdjustEq(float deltaDb)
+        {
+            if (engine == null) return;
+            eqSel = Mathf.Clamp(SettingsStore.Current.eqBand, 0, AudioEngine.EqBandCount - 1);
+            float nv = Mathf.Clamp(engine.EqGain(eqSel) + deltaDb, -12f, 12f);
+            engine.SetEqGain(eqSel, nv);
+            RefreshEqUI();
+        }
+
+        void ResetEq()
+        {
+            if (engine == null) return;
+            for (int i = 0; i < AudioEngine.EqBandCount; i++) engine.SetEqGain(i, 0f);
+            RefreshEqUI();
+        }
+
+        void RefreshEqUI()
+        {
+            if (engine == null) return;
+            for (int i = 0; i < AudioEngine.EqBandCount; i++)
+            {
+                float g = engine.EqGain(i);
+                if (eqVals[i] != null)
+                    eqVals[i].text = (g >= 0f ? "+" : "") + g.ToString("0.0");
+                if (eqBars[i] != null && !eqBars[i].dragging) eqBars[i].SetValue(g);
+                if (eqRowBg[i] != null) eqRowBg[i].color = i == eqSel ? UiKit.CardBgSelected : UiKit.CardBg;
+            }
+        }
+
+        void BuildBrowser()
+        {
+            browserCanvas = UiKit.WorldCanvas("BrowserCanvas", new Vector3(1.46f, 1.00f, 1.85f),
+                Quaternion.Euler(16f, 0f, 0f), 0.0016f, CanvasW, 760f, transform);
+            var root = (RectTransform)browserCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, CanvasW, 760f, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+
+            UiKit.Label(root, "Title", "打开音频 / 视频文件", 22, Pad, 12, 560, 34, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(root, "Close", "关闭  O", 14, 860, 14, 120, 32, OnCloseBrowserClicked);
+
+            browserPathText = UiKit.Label(root, "Path", "", 13, Pad, 52, 960, 24, UiKit.TextDim);
+
+            string appDir = Path.GetDirectoryName(Application.dataPath);
+            UiKit.Button(root, "RootExe", "程序 Audio", 13, 20, 84, 128, 32, delegate { SetDir(Path.Combine(appDir, "Audio")); });
+            UiKit.Button(root, "RootStream", "内置 Audio", 13, 156, 84, 128, 32, delegate { SetDir(Path.Combine(Application.streamingAssetsPath, "Audio")); });
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            UiKit.Button(root, "RootMusic", "音乐", 13, 292, 84, 90, 32, delegate { SetDir(Path.Combine(profile, "Music")); });
+            UiKit.Button(root, "RootVideos", "视频", 13, 390, 84, 90, 32, delegate { SetDir(Path.Combine(profile, "Videos")); });
+            UiKit.Button(root, "Up", "上一级", 13, 488, 84, 100, 32, OnBrowserUp);
+            UiKit.Button(root, "Refresh", "刷新", 13, 596, 84, 80, 32, Refresh);
+            UiKit.Button(root, "RootUser", "用户", 13, 684, 84, 84, 32, delegate { SetDir(profile); });
+            UiKit.Button(root, "Drives", "磁盘", 13, 776, 84, 84, 32, delegate { SetDir(DrivesView); });
+            UiKit.Button(root, "Net", "网络/浏览…", 13, 858, 84, 100, 32, OnSystemBrowseClicked);
+
+            var div = UiKit.Place(root, "Divider", Pad, 124, 960, 1);
+            var divImg = div.gameObject.AddComponent<Image>();
+            divImg.color = UiKit.Divider;
+            divImg.raycastTarget = false;
+
+            for (int i = 0; i < PageSize; i++)
+            {
+                int idx = i;
+                float y = 134f + i * 42f;
+                var card = UiKit.Rounded(root, "Entry" + i, Pad, y, 960, 38, 12, UiKit.CardBg);
+                var btn = card.gameObject.AddComponent<Button>();
+                btn.targetGraphic = card;
+                btn.transition = Selectable.Transition.ColorTint;
+                var cb = btn.colors;
+                cb.normalColor = Color.white;
+                cb.highlightedColor = new Color(1.45f, 1.45f, 1.45f, 1f);
+                cb.pressedColor = new Color(0.7f, 0.7f, 0.7f, 1f);
+                cb.selectedColor = Color.white;
+                cb.fadeDuration = 0.06f;
+                btn.colors = cb;
+                btn.onClick.AddListener(delegate { OnEntrySlotClicked(idx); });
+                var label = UiKit.Label(card.transform, "Label", "", 15, 16, 0, 928, 38, UiKit.TextMain, TextAnchor.MiddleLeft);
+                entryBtns[i] = btn;
+                entryTexts[i] = label;
+            }
+
+            var pdiv = UiKit.Place(root, "Divider2", Pad, 654, 960, 1);
+            var pdivImg = pdiv.gameObject.AddComponent<Image>();
+            pdivImg.color = UiKit.Divider;
+            pdivImg.raycastTarget = false;
+
+            UiKit.Button(root, "Prev", "上一页", 13, Pad, 668, 110, 32, delegate { if (page > 0) { page--; RefreshPage(); } });
+            browserPageText = UiKit.Label(root, "Page", "", 13, 140, 668, 300, 32, UiKit.TextDim);
+            UiKit.Button(root, "Next", "下一页", 13, 340, 668, 110, 32, delegate { page++; RefreshPage(); });
+            UiKit.Label(root, "Exts", "支持 wav/flac/mp3/m4a/aac/ogg/opus/ac3/dts/mka/mp4/mkv/mov/webm/ts/m2ts", 11,
+                456, 668, 524, 32, UiKit.TextFaint, TextAnchor.MiddleRight);
+        }
+
+        // ------------------------------------------------------------- dynamic layout
+
+        void LayoutSections(int n)
+        {
+            float rowsEnd = RowTop + n * RowStep;
+            float sy = rowsEnd + 8f;
+            if (spatialCard != null) spatialCard.anchoredPosition = new Vector2(Pad, -sy);
+            float by = sy + SpatialH + 8f;
+            if (bassCard != null) bassCard.anchoredPosition = new Vector2(Pad, -by);
+            float hy = by + BassH + 10f;
+            if (hintText != null) hintText.rectTransform.anchoredPosition = new Vector2(Pad, -hy);
+            if (modeText != null) modeText.rectTransform.anchoredPosition = new Vector2(780, -hy);
+            if (hintText2 != null) hintText2.rectTransform.anchoredPosition = new Vector2(Pad, -(hy + 19f));
+            float panelH = hy + 19f + 18f + 10f;
+            if (mixBg != null) mixBg.rectTransform.sizeDelta = new Vector2(CanvasW, panelH);
+            if (statusBig != null) statusBig.rectTransform.anchoredPosition = new Vector2(0, -(panelH * 0.5f + 20f));
+        }
+
+        // ------------------------------------------------------------- row building
+
+        public void RebuildRows()
+        {
+            foreach (var r in rows) if (r.root != null) Destroy(r.root);
+            rows.Clear();
+            selected = 0;
+            if (engine == null) return;
+
+            Transform rowsRoot = mixerCanvas.transform.Find("Rows");
+            if (rowsRoot == null) return;
+
+            int n = engine.voices.Count;
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                var v = engine.voices[i];
+                float y = RowTop + i * RowStep;
+                var row = new Row();
+                var bgImg = UiKit.Rounded(rowsRoot, "Row" + i, Pad, y, 960, RowH, 12, UiKit.CardBg);
+                row.bg = bgImg;
+                var click = bgImg.gameObject.AddComponent<RowClick>();
+                click.index = idx;
+                click.onClick = delegate (int k) { Select(k); };
+
+                UiKit.Label(bgImg.transform, "Name", v.info.name, 17, 14, 0, 48, RowH, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+
+                var mb = UiKit.Button(bgImg.transform, "Mute", "MUTE", 11, 66, 6, 58, 26, delegate { ToggleMute(idx); });
+                row.muteImg = mb.GetComponent<Image>();
+                row.muteTxt = mb.transform.Find("Label").GetComponent<Text>();
+
+                float rowMinDb = AudioEngine.MinDbFor(v.info.isLfe);
+                float rowMaxDb = AudioEngine.MaxDbFor(v.info.isLfe);
+                var bar = UiKit.Slider(bgImg.transform, "Bar", 132, 1, 280, 36, rowMinDb, rowMaxDb,
+                    delegate (float db) { OnChannelDb(idx, db); });
+                bar.value = Mathf.Clamp(v.db, rowMinDb, rowMaxDb);
+                bar.SetValue(bar.value);
+                row.bar = bar;
+
+                row.val = UiKit.Label(bgImg.transform, "Val", "0.0 dB", 16, 416, 0, 84, RowH, UiKit.TextMain, TextAnchor.MiddleRight);
+
+                var mBg = UiKit.Pill(bgImg.transform, "MeterBg", 520, 16, 165, 6, UiKit.TrackBg);
+                mBg.raycastTarget = false;
+                row.meterFill = StretchChild(mBg.transform, "Fill", UiKit.Green, UiKit.Capsule(6));
+                row.meterImg = row.meterFill.GetComponent<Image>();
+                row.meterFill.anchorMax = new Vector2(0f, 1f);
+                row.meterTxt = UiKit.Label(bgImg.transform, "MeterVal", "-60", 12, 689, 0, 60, RowH, UiKit.TextDim, TextAnchor.MiddleLeft);
+
+                UiKit.Button(bgImg.transform, "DelayMinus", "−", 15, 754, 7, 26, 24, delegate { AdjustDelay(idx, -0.5f); });
+                row.delayTxt = UiKit.Label(bgImg.transform, "DelayVal", "0.0ms", 12, 782, 0, 60, RowH, UiKit.TextDim, TextAnchor.MiddleCenter);
+                UiKit.Button(bgImg.transform, "DelayPlus", "+", 15, 844, 7, 26, 24, delegate { AdjustDelay(idx, 0.5f); });
+                UiKit.Button(bgImg.transform, "DbReset", "重置", 11, 884, 6, 62, 26, delegate { ResetChannelDb(idx); });
+
+                row.root = bgImg.gameObject;
+                rows.Add(row);
+                RefreshRow(i);
+            }
+            LayoutSections(n);
+            if (chCount != null) chCount.text = n + " CH";
+            UpdateSelection();
+            RefreshBassUI();
+            ApplySpeakerVisibility();
+        }
+
+        void RefreshRow(int i)
+        {
+            if (i < 0 || i >= rows.Count || engine == null || i >= engine.voices.Count) return;
+            var r = rows[i];
+            var v = engine.voices[i];
+            bool lfe = v.info.isLfe;
+            float barVal = Mathf.Clamp(v.db, AudioEngine.MinDbFor(lfe), AudioEngine.MaxDbFor(lfe));
+            if (r.bar != null && !r.bar.dragging && Mathf.Abs(r.bar.value - barVal) > 0.001f) r.bar.SetValue(barVal);
+            if (Mathf.Abs(r.shownDb - v.db) > 0.005f)
+            {
+                r.shownDb = v.db;
+                r.val.text = (v.db >= 0f ? "+" : "") + v.db.ToString("0.0") + " dB";
+            }
+            if (Mathf.Abs(r.shownDelay - v.appliedDelayMs) > 0.01f)
+            {
+                r.shownDelay = v.appliedDelayMs;
+                r.delayTxt.text = v.appliedDelayMs.ToString("0.0") + "ms";
+            }
+            if (r.shownMuted != v.muted)
+            {
+                r.shownMuted = v.muted;
+                r.muteImg.color = v.muted ? UiKit.Red : UiKit.BtnBg;
+                r.muteTxt.text = v.muted ? "MUTED" : "MUTE";
+            }
+            bool sel = i == selected;
+            if (r.shownSelected != sel)
+            {
+                r.shownSelected = sel;
+                if (r.bg != null) r.bg.color = sel ? UiKit.CardBgSelected : UiKit.CardBg;
+            }
+        }
+
+        void UpdateMeters()
+        {
+            if (engine == null) return;
+            bool playing = engine.state == AudioEngine.State.Playing;
+            for (int i = 0; i < rows.Count && i < engine.voices.Count; i++)
+            {
+                var r = rows[i];
+                float db = playing ? engine.ChannelLevelDb(i) : -60f;
+                float t = Mathf.Clamp01((db + 60f) / 60f);
+                if (r.meterFill != null)
+                {
+                    SetBarT(r.meterFill, t);
+                    if (r.meterImg != null)
+                        r.meterImg.color = db > -3f ? UiKit.Red
+                                          : db > -12f ? UiKit.Orange
+                                          : UiKit.Green;
+                }
+                int shown = Mathf.RoundToInt(db);
+                if (r.meterTxt != null && shown != r.shownMeterDb)
+                {
+                    r.shownMeterDb = shown;
+                    r.meterTxt.text = shown + " dB";
+                }
+            }
+        }
+
+        void UpdateSelection()
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].shownSelected = (i == selected);
+                if (rows[i].bg != null)
+                    rows[i].bg.color = i == selected ? UiKit.CardBgSelected : UiKit.CardBg;
+            }
+        }
+
+        public void Select(int i)
+        {
+            if (rows.Count == 0) return;
+            selected = ((i % rows.Count) + rows.Count) % rows.Count;
+            if (SettingsStore.Current.selectedChannel != selected)
+            {
+                SettingsStore.Current.selectedChannel = selected;
+                SettingsStore.MarkDirty();
+            }
+            UpdateSelection();
+        }
+
+        // ------------------------------------------------------------- callbacks
+
+        void OnChannelDb(int i, float db)
+        {
+            if (engine == null) return;
+            engine.SetChannelDb(i, db);
+            RefreshRow(i);
+        }
+
+        void ResetChannelDb(int i)
+        {
+            if (engine == null || i < 0 || i >= engine.voices.Count) return;
+            engine.SetChannelDb(i, 0f);
+            RefreshRow(i);
+            Debug.Log(string.Format("[ST][UI] reset {0} dB -> 0.0", engine.voices[i].info.name));
+        }
+
+        void AdjustDelay(int i, float deltaMs)
+        {
+            if (engine == null || i < 0 || i >= engine.voices.Count) return;
+            var v = engine.voices[i];
+            engine.SetChannelDelayMs(i, v.userDelayMs + deltaMs);
+            RefreshRow(i);
+        }
+
+        void OnMasterChanged(float val)
+        {
+            if (engine == null) return;
+            float db = val - 40f; // bar 0..40 -> -40..0 dB
+            engine.SetMasterDb(db);
+            masterValText.text = db.ToString("0.0") + " dB";
+            Debug.Log(string.Format("[ST][UI] master db -> {0:0.0} dB gain={1:0.000}", db, AudioEngine.DbToGain(db)));
+        }
+
+        void OnMasterMuteClicked()
+        {
+            if (engine == null) return;
+            engine.SetMasterMuted(!engine.masterMuted);
+            Debug.Log("[ST][UI] master muted=" + engine.masterMuted);
+        }
+
+        void OnRangeChanged(float val)
+        {
+            if (engine == null) return;
+            float s = Mathf.Clamp(val, AudioEngine.RangeMin, AudioEngine.RangeMax);
+            engine.SetRangeScale(s);
+            if (rangeValText != null) rangeValText.text = s.ToString("0.00") + "x";
+            shownRange = s;
+            Debug.Log(string.Format("[ST][UI] range -> {0:0.00}x", s));
+        }
+
+        public void AdjustRange(float delta)
+        {
+            if (engine == null) return;
+            float s = Mathf.Clamp(engine.rangeScale + delta, AudioEngine.RangeMin, AudioEngine.RangeMax);
+            if (rangeBar != null) rangeBar.SetValue(s);
+            engine.SetRangeScale(s);
+            if (rangeValText != null) rangeValText.text = s.ToString("0.00") + "x";
+            shownRange = s;
+            Debug.Log(string.Format("[ST][UI] range -> {0:0.00}x", s));
+        }
+
+        void OnReverbChanged(float val)
+        {
+            if (engine == null) return;
+            float s = Mathf.Clamp01(val);
+            engine.SetReverbMix(s);
+            if (reverbValText != null) reverbValText.text = Mathf.RoundToInt(s * 100f) + "%";
+            shownReverb = s;
+            Debug.Log(string.Format("[ST][UI] reverb -> {0}%", Mathf.RoundToInt(s * 100f)));
+        }
+
+        public void AdjustReverb(float delta)
+        {
+            if (engine == null) return;
+            float s = Mathf.Clamp01(engine.reverbMix + delta);
+            if (reverbBar != null) reverbBar.SetValue(s);
+            engine.SetReverbMix(s);
+            if (reverbValText != null) reverbValText.text = Mathf.RoundToInt(s * 100f) + "%";
+            shownReverb = s;
+            Debug.Log(string.Format("[ST][UI] reverb -> {0}%", Mathf.RoundToInt(s * 100f)));
+        }
+
+        void OnBassToggle()
+        {
+            if (engine == null) return;
+            engine.SetBass(!engine.bassEnabled);
+            RefreshBassUI();
+            Debug.Log(string.Format("[ST][UI] bass management -> {0} crossover={1:0}Hz", engine.bassEnabled ? "ON" : "OFF", engine.bassCrossover));
+        }
+
+        void OnBassToggleValue(bool v)
+        {
+            if (engine == null) return;
+            if (engine.bassEnabled != v)
+            {
+                engine.SetBass(v);
+                Debug.Log(string.Format("[ST][UI] bass management -> {0} crossover={1:0}Hz", engine.bassEnabled ? "ON" : "OFF", engine.bassCrossover));
+            }
+            RefreshBassUI();
+        }
+
+        void OnAllChannelToggleValue(bool v)
+        {
+            if (controller == null) { RefreshAllChUI(); return; }
+            if (SettingsStore.Current.forceAllChannels != v) controller.ToggleForceAll();
+            RefreshAllChUI();
+        }
+
+        void OnSeekPreview(float t)
+        {
+            if (engine == null || !engine.HasMedia || engine.duration <= 0.01f) return;
+            seeking = true;
+            seekPreviewT = t;
+            SetProgress(t);
+            if (timeText != null) timeText.text = Fmt(t * engine.duration) + " / " + Fmt(engine.duration);
+        }
+
+        void OnSeekCommit(float t)
+        {
+            seeking = false;
+            if (engine == null || !engine.HasMedia || engine.duration <= 0.01f) return;
+            float target = t * engine.duration;
+            engine.SeekTo(target);
+            Debug.Log(string.Format("[ST][UI] seek bar -> {0:F2}s ({1:F0}%)", target, t * 100f));
+        }
+
+        void RefreshAllChUI()
+        {
+            bool on = SettingsStore.Current.forceAllChannels;
+            if (allChToggle != null) allChToggle.SetOn(on, false);
+            if (allChLabel != null) allChLabel.color = on ? UiKit.TextMain : UiKit.TextDim;
+        }
+
+        // 12 detents: 40..120 in 10 Hz steps, then 140/160/200
+        static readonly float[] Crossovers = { 40f, 50f, 60f, 70f, 80f, 90f, 100f, 110f, 120f, 140f, 160f, 200f };
+
+        static int CrossoverIndex(float hz)
+        {
+            int best = 0;
+            float bd = float.MaxValue;
+            for (int i = 0; i < Crossovers.Length; i++)
+            {
+                float d = Mathf.Abs(Crossovers[i] - hz);
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
+        }
+
+        void SetCrossoverIndex(int idx, string how)
+        {
+            if (engine == null) return;
+            idx = Mathf.Clamp(idx, 0, Crossovers.Length - 1);
+            float hz = Crossovers[idx];
+            if (Mathf.Abs(engine.bassCrossover - hz) > 0.2f) engine.SetCrossover(hz);
+            RefreshBassUI();
+            Debug.Log(string.Format("[ST][UI] crossover -> {0:0}Hz (gear {1}/{2}, {3})", hz, idx + 1, Crossovers.Length, how));
+        }
+
+        public void StepCrossover(int dir)
+        {
+            if (engine == null) return;
+            int cur = CrossoverIndex(engine.bassCrossover);
+            SetCrossoverIndex((cur + dir + Crossovers.Length) % Crossovers.Length, dir >= 0 ? "next" : "prev");
+        }
+
+        void OnCrossSliderChanged(float v)
+        {
+            if (engine == null) return;
+            int idx = Mathf.RoundToInt(v);
+            if (idx == CrossoverIndex(engine.bassCrossover) && Mathf.Abs(engine.bassCrossover - Crossovers[idx]) < 0.2f) return;
+            SetCrossoverIndex(idx, "dial");
+            if (crossBar != null) crossBar.SetValue(idx);
+        }
+
+        /// <summary>Q/E: step the crossover one detent (12-detent dial).</summary>
+        public void AdjustCrossover(float dir)
+        {
+            StepCrossover(dir >= 0f ? 1 : -1);
+        }
+
+        void OnCrossoverCycle()
+        {
+            StepCrossover(1);
+        }
+
+        void OnLyricsToggleValue(bool v)
+        {
+            SettingsStore.Current.showLyrics = v;
+            SettingsStore.MarkDirty();
+            if (controller != null && controller.lyrics != null) controller.lyrics.SetEnabled(v);
+            Debug.Log("[ST][Lyrics] show=" + (v ? "ON" : "OFF"));
+        }
+
+        public void ToggleLyrics()
+        {
+            bool v = !SettingsStore.Current.showLyrics;
+            if (lyricsToggle != null) lyricsToggle.SetOn(v, false);
+            OnLyricsToggleValue(v);
+        }
+
+        void RefreshBassUI()
+        {
+            if (engine == null) return;
+            if (bassToggle != null) bassToggle.SetOn(engine.bassEnabled, false);
+            if (lyricsToggle != null) lyricsToggle.SetOn(SettingsStore.Current.showLyrics, false);
+            if (crossoverText != null) crossoverText.text = "分频 " + Mathf.RoundToInt(engine.bassCrossover) + " Hz";
+            int gi = CrossoverIndex(engine.bassCrossover);
+            if (crossHzText != null) crossHzText.text = Mathf.RoundToInt(Crossovers[gi]) + " Hz";
+            if (crossGearText != null) crossGearText.text = (gi + 1) + " / " + Crossovers.Length;
+            if (crossBar != null && !crossBar.dragging) { crossBar.SetValue(gi); }
+            if (crossTicks != null)
+                for (int i = 0; i < crossTicks.Length; i++)
+                    crossTicks[i].color = i == gi ? UiKit.Accent : new Color(1f, 1f, 1f, 0.22f);
+            if (bassInfo != null)
+                bassInfo.text = engine.bassEnabled
+                    ? (engine.HasLfe ? "非 LFE 低频汇总到 LFE（2 阶低通）" : "当前布局无 LFE 声道")
+                    : "关闭 · 各声道原样输出";
+        }
+
+        // ------------------------------------------------------------- panel placement
+
+        Camera MainCam
+        {
+            get
+            {
+                Camera c = Camera.main;
+                if (c == null && controller != null && controller.desktopRig != null) c = controller.desktopRig.cam;
+                return c;
+            }
+        }
+
+        void SetPanelPose(Vector3 pos, Quaternion rot)
+        {
+            if (mixerCanvas != null) mixerCanvas.transform.SetPositionAndRotation(pos, rot);
+            if (browserCanvas != null) browserCanvas.transform.SetPositionAndRotation(pos, rot);
+            lastPanelPos = pos;
+            lastPanelRot = rot.eulerAngles;
+        }
+
+        void ApplySavedPanelPose()
+        {
+            SettingsData st = SettingsStore.Current;
+            Vector3 pos = new Vector3(st.panelPosX, st.panelPosY, st.panelPosZ);
+            SetPanelPose(pos, Quaternion.Euler(18f, 0f, 0f));
+            if (crossCanvas != null)
+                crossCanvas.transform.position = new Vector3(st.crossPosX, st.crossPosY, st.crossPosZ);
+            if (eqCanvas != null)
+                eqCanvas.transform.position = new Vector3(st.eqPosX, st.eqPosY, st.eqPosZ);
+        }
+
+        /// <summary>Tab: fly the panel to float in front of the camera; press again to return.</summary>
+        public void SummonPanel()
+        {
+            Camera cam = MainCam;
+            if (cam == null || mixerCanvas == null) return;
+            if (!summoned)
+            {
+                savedPos = lastPanelPos;
+                savedRot = lastPanelRot;
+                summoned = true;
+                Vector3 fwd = cam.transform.forward;
+                fwd.y = 0f;
+                if (fwd.sqrMagnitude < 0.0001f) fwd = cam.transform.forward;
+                else fwd.Normalize();
+                float yaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
+                Vector3 pos = cam.transform.position + fwd * 1.75f + Vector3.down * 0.50f;
+                Quaternion rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
+                SetPanelPose(pos, rot);
+                Debug.Log(string.Format("[ST][UI] panel summon pos=({0:F2},{1:F2},{2:F2}) yaw={3:F1} dist=1.75 lvl=-0.50",
+                    pos.x, pos.y, pos.z, yaw));
+            }
+            else
+            {
+                summoned = false;
+                SetPanelPose(savedPos, Quaternion.Euler(savedRot));
+                Debug.Log(string.Format("[ST][UI] panel restore pos=({0:F2},{1:F2},{2:F2})",
+                    savedPos.x, savedPos.y, savedPos.z));
+            }
+        }
+
+        public void BeginPanelDrag(PointerEventData e) { BeginDrag(e, mixerCanvas); }
+
+        public void BeginDrag(PointerEventData e, Canvas targetCanvas)
+        {
+            Camera cam = MainCam;
+            if (cam == null || targetCanvas == null) return;
+            dragCanvas = targetCanvas;
+            Vector3 pos = targetCanvas.transform.position;
+            dragPlane = new Plane(cam.transform.forward, pos);
+            Ray ray = cam.ScreenPointToRay(e.position);
+            float d;
+            if (dragPlane.Raycast(ray, out d))
+            {
+                dragOffset = pos - ray.GetPoint(d);
+                panelDragging = true;
+            }
+        }
+
+        public void DragPanel(PointerEventData e)
+        {
+            if (!panelDragging || dragCanvas == null) return;
+            Camera cam = MainCam;
+            if (cam == null) return;
+            Ray ray = cam.ScreenPointToRay(e.position);
+            float d;
+            if (!dragPlane.Raycast(ray, out d)) return;
+            Vector3 p = ray.GetPoint(d) + dragOffset;
+            p.x = Mathf.Clamp(p.x, -4.2f, 4.2f);
+            p.y = Mathf.Clamp(p.y, 0.25f, 3.2f);
+            p.z = Mathf.Clamp(p.z, -4.3f, 2.7f);
+            if (dragCanvas == mixerCanvas) SetPanelPose(p, mixerCanvas.transform.rotation);
+            else dragCanvas.transform.position = p;
+        }
+
+        public void EndPanelDrag()
+        {
+            if (!panelDragging) return;
+            panelDragging = false;
+            if (dragCanvas == crossCanvas)
+            {
+                Vector3 cp = crossCanvas.transform.position;
+                SettingsData st = SettingsStore.Current;
+                st.crossPosX = cp.x; st.crossPosY = cp.y; st.crossPosZ = cp.z;
+                SettingsStore.MarkDirty();
+                Debug.Log(string.Format("[ST][UI] crossover panel moved pos=({0:F2},{1:F2},{2:F2})", cp.x, cp.y, cp.z));
+                dragCanvas = null;
+                return;
+            }
+            if (dragCanvas == eqCanvas)
+            {
+                Vector3 ep = eqCanvas.transform.position;
+                SettingsData st = SettingsStore.Current;
+                st.eqPosX = ep.x; st.eqPosY = ep.y; st.eqPosZ = ep.z;
+                SettingsStore.MarkDirty();
+                Debug.Log(string.Format("[ST][UI] eq panel moved pos=({0:F2},{1:F2},{2:F2})", ep.x, ep.y, ep.z));
+                dragCanvas = null;
+                return;
+            }
+            summoned = false;
+            PersistPanelPos("panel moved");
+            dragCanvas = null;
+        }
+
+        void PersistPanelPos(string tag)
+        {
+            Vector3 p = mixerCanvas.transform.position;
+            SettingsData st = SettingsStore.Current;
+            st.panelPosX = p.x; st.panelPosY = p.y; st.panelPosZ = p.z;
+            SettingsStore.MarkDirty();
+            Debug.Log(string.Format("[ST][UI] {0} pos=({1:F2},{2:F2},{3:F2})", tag, p.x, p.y, p.z));
+        }
+
+        /// <summary>Test hook: nudge the panel in world space (same persistence as a finished drag).</summary>
+        public void NudgePanel(Vector3 delta)
+        {
+            if (mixerCanvas == null) return;
+            Vector3 p = mixerCanvas.transform.position + delta;
+            p.x = Mathf.Clamp(p.x, -4.2f, 4.2f);
+            p.y = Mathf.Clamp(p.y, 0.25f, 3.2f);
+            p.z = Mathf.Clamp(p.z, -4.3f, 2.7f);
+            SetPanelPose(p, mixerCanvas.transform.rotation);
+            summoned = false;
+            PersistPanelPos("panel moved");
+        }
+
+        // ------------------------------------------------------------- speaker visuals
+
+        void OnSpeakerToggleValue(bool v)
+        {
+            SetSpeakerVisible(v);
+        }
+
+        void OnFollowToggleValue(bool v)
+        {
+            if (engine != null) engine.SetFollowCamera(v);
+            RefreshFollowUI();
+        }
+
+        static bool IsWindowedNow
+        {
+            get
+            {
+                return Screen.fullScreenMode == FullScreenMode.Windowed ||
+                       Screen.fullScreenMode == FullScreenMode.MaximizedWindow;
+            }
+        }
+
+        void OnScreenModeClicked()
+        {
+            SettingsData st = SettingsStore.Current;
+            if (IsWindowedNow)
+            {
+                int w = Display.main.systemWidth;
+                int h = Display.main.systemHeight;
+                if (w <= 0) w = 1920;
+                if (h <= 0) h = 1080;
+                Screen.SetResolution(w, h, FullScreenMode.FullScreenWindow);
+                st.screenMode = "full";
+                Debug.Log(string.Format("[ST][UI] screen mode -> full {0}x{1}", w, h));
+            }
+            else
+            {
+                int w = st.windowWidth >= 320 ? st.windowWidth : 1920;
+                int h = st.windowHeight >= 240 ? st.windowHeight : 1080;
+                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+                st.screenMode = "window";
+                st.windowWidth = w;
+                st.windowHeight = h;
+                Debug.Log(string.Format("[ST][UI] screen mode -> window {0}x{1}", w, h));
+            }
+            SettingsStore.MarkDirty();
+            RefreshScreenModeUI();
+        }
+
+        void RefreshScreenModeUI()
+        {
+            if (screenBtnText != null) screenBtnText.text = IsWindowedNow ? "切到全屏" : "窗口化";
+        }
+
+        static string NextSceneMode(string cur)
+        {
+            if (cur == "theater") return "window";
+            if (cur == "window") return "ocean";
+            return "theater";
+        }
+
+        static string SceneModeLabel(string mode)
+        {
+            if (mode == "window") return "场景: 海景";
+            if (mode == "ocean") return "场景: 海洋";
+            return "场景: 影院";
+        }
+
+        void OnWaveChanged(float val)
+        {
+            if (controller == null || controller.oceanScene == null) return;
+            controller.oceanScene.SetWaveAmp(val);
+            waveValText.text = val.ToString("0.00");
+            shownWave = val;
+        }
+
+        void OnSceneModeClicked()
+        {
+            if (controller == null || controller.oceanScene == null) return;
+            string next = NextSceneMode(controller.oceanScene.sceneMode);
+            controller.oceanScene.SetScene(next);
+            RefreshSceneModeUI();
+            Debug.Log("[ST][UI] scene -> " + next);
+        }
+
+        void RefreshSceneModeUI()
+        {
+            if (sceneBtnText == null) return;
+            string mode = (controller != null && controller.oceanScene != null) ? controller.oceanScene.sceneMode : "theater";
+            sceneBtnText.text = SceneModeLabel(mode);
+        }
+
+        void RefreshFollowUI()
+        {
+            bool on = SettingsStore.Current.speakerFollowCamera;
+            if (followToggle != null) followToggle.SetOn(on, false);
+            if (followLabel != null) followLabel.color = on ? UiKit.TextMain : UiKit.TextDim;
+        }
+
+        public void ToggleSpeakerVisual()
+        {
+            SetSpeakerVisible(!SettingsStore.Current.speakerVisible);
+        }
+
+        public void SetSpeakerVisible(bool v)
+        {
+            SettingsStore.Current.speakerVisible = v;
+            SettingsStore.MarkDirty();
+            ApplySpeakerVisibility();
+        }
+
+        public void ApplySpeakerVisibility()
+        {
+            bool v = SettingsStore.Current.speakerVisible;
+            var list = FindObjectsOfType<SpeakerVisual>(true);
+            for (int i = 0; i < list.Length; i++) list[i].SetVisible(v);
+            if (spkToggle != null) spkToggle.SetOn(v, false);
+            if (spkLabel != null) spkLabel.color = v ? UiKit.TextMain : UiKit.TextDim;
+            Debug.Log(string.Format("[ST][UI] speaker visuals -> {0} ({1} objects)", v ? "ON" : "OFF", list.Length));
+        }
+
+        void OnOpenFileClicked() { ShowBrowser(true); }
+        void OnCloseBrowserClicked() { ShowBrowser(false); }
+
+        public void ToggleBrowser() { ShowBrowser(!browserOpen); }
+
+        public void ShowBrowser(bool show)
+        {
+            browserOpen = show;
+            browserCanvas.gameObject.SetActive(show);
+            mixerCanvas.gameObject.SetActive(!show);
+            if (show)
+            {
+                Refresh();
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else if (!ModeSwitcher.IsVR)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+        }
+
+        public bool BrowserOpen { get { return browserOpen; } }
+        public Vector3 PanelPosition { get { return mixerCanvas != null ? mixerCanvas.transform.position : Vector3.zero; } }
+        public bool PanelSummoned { get { return summoned; } }
+
+        // ------------------------------------------------------------- browser logic
+
+        public void ToggleMute(int i)
+        {
+            if (engine == null || i < 0 || i >= engine.voices.Count) return;
+            bool m = !engine.voices[i].muted;
+            engine.SetChannelMuted(i, m);
+            Select(i);
+            RefreshRow(i);
+            AudioSource src = engine.voices[i].src;
+            Debug.Log(string.Format("[ST][UI] channel {0}({1}) muted={2} AudioSource.volume={3:F3}",
+                i, engine.voices[i].info.name, m, src != null ? src.volume : -1f));
+        }
+
+        public void ToggleMasterMute()
+        {
+            if (engine == null) return;
+            engine.SetMasterMuted(!engine.masterMuted);
+            Debug.Log("[ST][UI] master muted=" + engine.masterMuted);
+        }
+
+        /// <summary>Adjust the selected channel by dB (hotkeys - / = step 1 dB).</summary>
+        public void AdjustSelected(int deltaDb)
+        {
+            if (engine == null || engine.voices.Count == 0) return;
+            var v = engine.voices[selected];
+            float nv = Mathf.Clamp(v.db + deltaDb, AudioEngine.MinDbFor(v.info.isLfe), AudioEngine.MaxDbFor(v.info.isLfe));
+            engine.SetChannelDb(selected, nv);
+            RefreshRow(selected);
+            Debug.Log(string.Format("[ST][UI] selected channel {0}({1}) db -> {2:0.0} dB gain={3:0.000} AudioSource.volume={4:0.000}",
+                selected, v.info.name, nv, AudioEngine.DbToGain(nv), v.src != null ? v.src.volume : -1f));
+        }
+
+        /// <summary>Adjust master by dB (step 1 dB).</summary>
+        public void AdjustMaster(float deltaDb)
+        {
+            if (engine == null) return;
+            float nv = Mathf.Clamp(engine.masterDb + deltaDb, AudioEngine.DbMinMaster, AudioEngine.DbMaxMaster);
+            engine.SetMasterDb(nv);
+            masterBar.SetValue(nv + 40f);
+            masterValText.text = nv.ToString("0.0") + " dB";
+            Debug.Log(string.Format("[ST][UI] master db -> {0:0.0} dB", nv));
+        }
+
+        void SetDir(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return;
+            bool virtualView = dir == DrivesView || dir == NetView || dir.StartsWith(NetView);
+            if (!virtualView && !Directory.Exists(dir))
+            {
+                Debug.LogWarning("[ST][Browser] cannot open " + dir);
+                return;
+            }
+            curDir = dir;
+            page = 0;
+            Refresh();
+        }
+
+        void OnBrowserUp()
+        {
+            if (string.IsNullOrEmpty(curDir)) return;
+            if (curDir == DrivesView) return;
+            if (curDir == NetView) return;
+            if (curDir.StartsWith(NetView)) { SetDir(NetView); return; }
+            var parent = Directory.GetParent(curDir);
+            if (parent != null) SetDir(parent.FullName);
+            else SetDir(DrivesView);
+        }
+
+        static bool IsMedia(string path)
+        {
+            string e = Path.GetExtension(path).ToLowerInvariant();
+            for (int i = 0; i < Exts.Length; i++) if (Exts[i] == e) return true;
+            return false;
+        }
+
+        static string AppDir
+        {
+            get { return Path.GetDirectoryName(Application.dataPath); }
+        }
+
+        List<string> Roots()
+        {
+            var list = new List<string>();
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] candidates =
+            {
+                Path.Combine(Application.streamingAssetsPath, "Audio"),
+                Path.Combine(AppDir, "Audio"),
+                Path.Combine(profile, "Music"),
+                Path.Combine(profile, "Videos"),
+            };
+            foreach (var c in candidates) if (Directory.Exists(c)) list.Add(c);
+            return list;
+        }
+
+        void Refresh()
+        {
+            entries.Clear();
+            if (curDir == NetView)
+            {
+                StartNetLoad(curDir);
+                return;
+            }
+            if (curDir != null && curDir.StartsWith(NetView))
+            {
+                StartNetLoad(curDir);
+                return;
+            }
+            netGen++; // cancel any in-flight network listing
+            netBusy = false;
+            netReady = false;
+            if (curDir == DrivesView)
+            {
+                try
+                {
+                    foreach (var d in System.IO.DriveInfo.GetDrives())
+                    {
+                        if (!d.IsReady) continue;
+                        entries.Add(d.RootDirectory.FullName);
+                    }
+                }
+                catch (Exception e) { Debug.LogWarning("[ST][Browser] drives failed: " + e.Message); }
+                RefreshPage();
+                return;
+            }
+            var roots = Roots();
+            if (string.IsNullOrEmpty(curDir) || !Directory.Exists(curDir))
+                curDir = roots.Count > 0 ? roots[0] : AppDir;
+            try
+            {
+                var dirs = new List<string>(Directory.GetDirectories(curDir));
+                var files = new List<string>();
+                foreach (var f in Directory.GetFiles(curDir))
+                    if (IsMedia(f)) files.Add(f);
+                dirs.Sort(StringComparer.OrdinalIgnoreCase);
+                files.Sort(StringComparer.OrdinalIgnoreCase);
+                entries.AddRange(dirs);
+                entries.AddRange(files);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[ST][Browser] list failed: " + e.Message);
+            }
+            RefreshPage();
+        }
+
+        void StartNetLoad(string dir)
+        {
+            netGen++;
+            int gen = netGen;
+            netBusy = true;
+            netReady = false;
+            netPendingDir = dir;
+            string server = dir == NetView ? null : dir.Substring(NetView.Length);
+            Debug.Log("[ST][Browser] network list (async) -> " + (server == null ? "network neighborhood" : server));
+            var th = new Thread(delegate ()
+            {
+                List<string> res = new List<string>();
+                try
+                {
+                    if (server == null)
+                    {
+                        foreach (var s in NetShares.Servers()) res.Add(NetView + s);
+                    }
+                    else
+                    {
+                        res = NetShares.Shares(server);
+                    }
+                }
+                catch (Exception e) { Debug.LogWarning("[ST][Net] thread failed: " + e.Message); }
+                Debug.Log("[ST][Browser] network entries: " + string.Join(", ", res));
+                lock (netLock)
+                {
+                    if (gen == netGen)
+                    {
+                        netResult = res;
+                        netPendingDir = dir;
+                        netReady = true;
+                    }
+                }
+            });
+            th.IsBackground = true;
+            th.Start();
+            RefreshPage();
+        }
+
+        void PollNetResult()
+        {
+            if (!netReady) return;
+            List<string> res = null;
+            lock (netLock)
+            {
+                if (netReady)
+                {
+                    res = netResult;
+                    netReady = false;
+                    netBusy = false;
+                }
+            }
+            if (res == null) return;
+            if (curDir != netPendingDir) return;
+            entries.Clear();
+            entries.AddRange(res);
+            Debug.Log(string.Format("[ST][Browser] network list ready: {0} entries ({1})", entries.Count, curDir));
+            RefreshPage();
+        }
+
+        // ---------------------------------------------------------- OS file dialog (network)
+
+        void OnSystemBrowseClicked()
+        {
+            if (sysDialogBusy) return;
+            sysDialogBusy = true;
+            Debug.Log("[ST][Browser] opening Windows file dialog (network / any folder)");
+            var th = new Thread(delegate ()
+            {
+                string path = RunSystemOpenDialog();
+                lock (sysDialogLock)
+                {
+                    sysDialogPath = path;
+                    sysDialogReady = true;
+                }
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+
+        static string RunSystemOpenDialog()
+        {
+            try
+            {
+                const string script =
+                    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;" +
+                    "Add-Type -AssemblyName System.Windows.Forms;" +
+                    "$f = New-Object System.Windows.Forms.OpenFileDialog;" +
+                    "$f.Title = '选择音频 / 视频文件（网络路径可直接输入）';" +
+                    "$f.Filter = '媒体文件|*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.ac3;*.dts;*.mka;*.mp4;*.mkv;*.mov;*.webm;*.ts;*.m2ts|所有文件|*.*';" +
+                    "$f.CheckFileExists = $true;" +
+                    "$top = New-Object System.Windows.Forms.Form;" +
+                    "$top.TopMost = $true; $top.ShowInTaskbar = $false; $top.Opacity = 0; $top.StartPosition = 'CenterScreen'; $top.Size = New-Object System.Drawing.Size(1,1);" +
+                    "$top.Show();" +
+                    "if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.FileName) };" +
+                    "$top.Close();";
+                var psi = new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = "powershell.exe";
+                psi.Arguments = "-NoProfile -STA -WindowStyle Hidden -Command \"" + script.Replace("\"", "\\\"") + "\"";
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
+                psi.StandardErrorEncoding = System.Text.Encoding.UTF8;
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    string outp = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(120000);
+                    return outp != null ? outp.Trim() : null;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[ST][Browser] system dialog failed: " + e.Message);
+                return null;
+            }
+        }
+
+        void PollSystemDialog()
+        {
+            if (!sysDialogReady) return;
+            string path = null;
+            lock (sysDialogLock)
+            {
+                sysDialogReady = false;
+                sysDialogBusy = false;
+                path = sysDialogPath;
+                sysDialogPath = null;
+            }
+            if (string.IsNullOrEmpty(path))
+            {
+                Debug.Log("[ST][Browser] system dialog cancelled");
+                return;
+            }
+            Debug.Log("[ST][Browser] system dialog picked: " + path);
+            ShowBrowser(false);
+            if (controller != null) controller.LoadFile(path);
+        }
+
+        void RefreshPage()
+        {
+            int pages = Mathf.Max(1, Mathf.CeilToInt(entries.Count / (float)PageSize));
+            page = Mathf.Clamp(page, 0, pages - 1);
+            if (browserPathText != null)
+            {
+                if (curDir == DrivesView) browserPathText.text = "此电脑 · 选择磁盘";
+                else if (curDir == NetView) browserPathText.text = "网络 · 选择计算机（双击进入共享）";
+                else if (curDir != null && curDir.StartsWith(NetView)) browserPathText.text = "网络 · " + curDir.Substring(NetView.Length);
+                else browserPathText.text = curDir;
+            }
+            if (browserPageText != null)
+                browserPageText.text = netBusy ? "正在读取网络…（可先点其他按钮）" : "第 " + (page + 1) + " / " + pages + " 页（共 " + entries.Count + " 项）";
+
+            for (int i = 0; i < PageSize; i++)
+            {
+                int ei = page * PageSize + i;
+                bool has = ei < entries.Count;
+                entryBtns[i].gameObject.SetActive(has);
+                if (!has) continue;
+                string p = entries[ei];
+                bool inNet = curDir == NetView || (curDir != null && curDir.StartsWith(NetView));
+                bool isDir = Directory.Exists(p);
+                string label;
+                if (curDir == NetView)
+                {
+                    string host = p.StartsWith(NetView) ? p.Substring(NetView.Length) : p;
+                    label = "[计算机]  " + host;
+                }
+                else if (inNet)
+                {
+                    label = "[共享]  " + p;
+                }
+                else if (curDir == DrivesView)
+                {
+                    label = "[磁盘]  " + p;
+                    try
+                    {
+                        var di = new DriveInfo(p);
+                        label += "    可用 " + (di.AvailableFreeSpace / 1024 / 1024 / 1024) + " GB / " + (di.TotalSize / 1024 / 1024 / 1024) + " GB";
+                    }
+                    catch { }
+                }
+                else if (isDir) label = "[目录]  " + Path.GetFileName(p);
+                else label = Path.GetFileName(p) + "    " + (new FileInfo(p).Length / 1024 / 1024) + " MB";
+                entryTexts[i].text = label;
+            }
+        }
+
+        void OnEntrySlotClicked(int slot)
+        {
+            int ei = page * PageSize + slot;
+            if (ei < 0 || ei >= entries.Count) return;
+            string p = entries[ei];
+            if (p.StartsWith(NetView))
+            {
+                SetDir(p);
+                return;
+            }
+            if (Directory.Exists(p))
+            {
+                SetDir(p);
+            }
+            else
+            {
+                ShowBrowser(false);
+                if (controller != null) controller.LoadFile(p);
+            }
+        }
+
+        // ------------------------------------------------------------- per-frame sync
+
+        void SetProgress(float t)
+        {
+            t = Mathf.Clamp01(t);
+            if (progressFill == null) return;
+            progressFill.anchorMin = new Vector2(0f, 0f);
+            progressFill.anchorMax = new Vector2(t, 1f);
+            progressFill.offsetMin = Vector2.zero;
+            progressFill.offsetMax = Vector2.zero;
+        }
+
+        public void RefreshAll()
+        {
+            if (engine == null) return;
+            masterBar.SetValue(engine.masterDb + 40f);
+            masterValText.text = engine.masterDb.ToString("0.0") + " dB";
+            masterMuteImg.color = engine.masterMuted ? UiKit.Red : UiKit.BtnBg;
+            masterMuteText.text = engine.masterMuted ? "MUTED" : "MUTE";
+            RefreshBassUI();
+            RefreshAllChUI();
+            bool spkv = SettingsStore.Current.speakerVisible;
+            if (spkToggle != null && spkToggle.on != spkv) spkToggle.SetOn(spkv, false);
+            if (spkLabel != null) spkLabel.color = spkv ? UiKit.TextMain : UiKit.TextDim;
+            float s = engine.rangeScale;
+            if (rangeValText != null && rangeBar != null && Mathf.Abs(s - shownRange) > 0.001f)
+            {
+                shownRange = s;
+                if (!rangeBar.dragging) rangeBar.SetValue(s);
+                rangeValText.text = s.ToString("0.00") + "x";
+            }
+            float rv = Mathf.Clamp01(engine.reverbMix);
+            if (reverbValText != null && reverbBar != null && Mathf.Abs(rv - shownReverb) > 0.001f)
+            {
+                shownReverb = rv;
+                if (!reverbBar.dragging) reverbBar.SetValue(rv);
+                reverbValText.text = Mathf.RoundToInt(rv * 100f) + "%";
+            }
+        }
+
+        void Update()
+        {
+            if (engine == null) return;
+
+            if (netReady) PollNetResult();
+            if (sysDialogReady) PollSystemDialog();
+
+            // 20 Hz level meters
+            if (Time.unscaledTime - meterTimer >= 0.05f)
+            {
+                meterTimer = Time.unscaledTime;
+                UpdateMeters();
+            }
+
+            if (browserOpen && Input.GetKeyDown(KeyCode.Escape)) { ShowBrowser(false); }
+
+            // keyboard
+            if (Input.GetKeyDown(KeyCode.O)) { ToggleBrowser(); }
+            if (!browserOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Space)) engine.TogglePlay();
+                if (Input.GetKeyDown(KeyCode.R)) engine.Restart();
+                if (Input.GetKeyDown(KeyCode.LeftArrow)) engine.SeekRelative(-5f);
+                if (Input.GetKeyDown(KeyCode.RightArrow)) engine.SeekRelative(5f);
+                if (Input.GetKeyDown(KeyCode.LeftBracket)) Select(selected - 1);
+                if (Input.GetKeyDown(KeyCode.RightBracket)) Select(selected + 1);
+                if (Input.GetKeyDown(KeyCode.Minus)) AdjustSelected(-1);
+                if (Input.GetKeyDown(KeyCode.Equals)) AdjustSelected(1);
+                if (Input.GetKeyDown(KeyCode.B)) { OnBassToggle(); }
+                if (Input.GetKeyDown(KeyCode.Q)) AdjustEq(-1f);
+                if (Input.GetKeyDown(KeyCode.E)) AdjustEq(1f);
+                if (Input.GetKeyDown(KeyCode.Z)) AdjustRange(-0.05f);
+                if (Input.GetKeyDown(KeyCode.X)) AdjustRange(0.05f);
+                if (Input.GetKeyDown(KeyCode.Tab)) SummonPanel();
+                if (Input.GetKeyDown(KeyCode.C)) ToggleSpeakerVisual();
+                if (Input.GetKeyDown(KeyCode.L)) ToggleLyrics();
+                if (Input.GetKeyDown(KeyCode.Escape) && controller != null && controller.busy) controller.CancelLoad();
+                if (Input.GetKeyDown(KeyCode.M)) ToggleMasterMute();
+                for (int k = 1; k <= 8; k++)
+                {
+                    if (Input.GetKeyDown(KeyCode.Alpha0 + k)) ToggleMute(k - 1);
+                }
+            }
+
+            // header
+            for (int i = 0; i < rows.Count; i++) RefreshRow(i);
+            RefreshAll();
+
+            // periodic level snapshot in the player log (2 s) for diagnostics
+            if (engine.state == AudioEngine.State.Playing && Time.unscaledTime - lastLevelLog >= 2f)
+            {
+                lastLevelLog = Time.unscaledTime;
+                engine.LogLevels("t=" + engine.CurrentTime.ToString("0.0") + "s");
+            }
+
+            string name = string.IsNullOrEmpty(engine.fileName) ? "未加载文件" : engine.fileName;
+            fileText.text = name;
+
+            if (controller != null && controller.busy)
+            {
+                stateText.text = controller.statusLine;
+                timeText.text = "--:-- / --:--";
+                SetProgress(controller.progress);
+            }
+            else if (!engine.HasMedia)
+            {
+                stateText.text = "空闲";
+                timeText.text = "00:00 / 00:00";
+                SetProgress(0f);
+            }
+            else
+            {
+                string st;
+                switch (engine.state)
+                {
+                    case AudioEngine.State.Playing: st = "播放中"; break;
+                    case AudioEngine.State.Paused: st = "已暂停"; break;
+                    case AudioEngine.State.Ready: st = engine.finished ? "播放结束" : "就绪"; break;
+                    default: st = "空闲"; break;
+                }
+                stateText.text = st;
+                float ct = engine.CurrentTime;
+                if (seeking)
+                {
+                    timeText.text = Fmt(seekPreviewT * engine.duration) + " / " + Fmt(engine.duration);
+                    SetProgress(seekPreviewT);
+                }
+                else
+                {
+                    timeText.text = Fmt(ct) + " / " + Fmt(engine.duration);
+                    SetProgress(engine.duration > 0.01f ? ct / engine.duration : 0f);
+                }
+            }
+
+            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText)));
+            statusBig.gameObject.SetActive(bigOn);
+            if (bigOn)
+            {
+                if (!string.IsNullOrEmpty(controller.errorText)) statusBig.text = controller.errorText;
+                else statusBig.text = controller.statusLine;
+            }
+
+            modeText.text = (ModeSwitcher.IsVR ? "模式: VR" : "模式: 桌面");
+            RefreshScreenModeUI();
+            RefreshSceneModeUI();
+            float wv = Mathf.Clamp(SettingsStore.Current.waveHeight, 0.15f, 1.5f);
+            if (waveBar != null && Mathf.Abs(wv - shownWave) > 0.001f)
+            {
+                shownWave = wv;
+                if (!waveBar.dragging) waveBar.SetValue(wv);
+                if (waveValText != null) waveValText.text = wv.ToString("0.00");
+            }
+        }
+
+        static string Fmt(float seconds)
+        {
+            if (seconds < 0f) seconds = 0f;
+            int s = Mathf.FloorToInt(seconds);
+            return (s / 60).ToString("00") + ":" + (s % 60).ToString("00");
+        }
+    }
+
+    /// <summary>Drag target for the mixer panel header (world-space canvas, requires unlocked cursor).</summary>
+    public class BandClick : MonoBehaviour, IPointerClickHandler
+    {
+        public int index;
+        public Action<int> onClick;
+        public void OnPointerClick(PointerEventData e) { if (onClick != null) onClick(index); }
+    }
+
+    public class PanelDrag : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    {
+        public TheaterUI ui;
+        public Canvas target;   // null = main mixer panel
+        public void OnPointerDown(PointerEventData e)
+        {
+            if (ui == null) return;
+            if (target == null) ui.BeginPanelDrag(e);
+            else ui.BeginDrag(e, target);
+        }
+        public void OnDrag(PointerEventData e) { if (ui != null) ui.DragPanel(e); }
+        public void OnPointerUp(PointerEventData e) { if (ui != null) ui.EndPanelDrag(); }
+    }
+}

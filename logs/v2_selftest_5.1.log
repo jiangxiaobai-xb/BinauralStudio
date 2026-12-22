@@ -1,0 +1,167 @@
+﻿Mono path[0] = 'D:/Projects/SpatialTheater/Build/SpatialTheater_Data/Managed'
+Mono config path = 'D:/Projects/SpatialTheater/Build/MonoBleedingEdge/etc'
+[Physics::Module] Initialized MultithreadedJobDispatcher with 11 workers.
+Initialize engine version: 2022.3.22f1c1 (c3cbd310e76e)
+[Subsystems] Discovering subsystems at path D:/Projects/SpatialTheater/Build/SpatialTheater_Data/UnitySubsystems
+[Subsystems] No descriptors matched for  examples in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json.
+[Subsystems] 1 'inputs' descriptors matched in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json
+[Subsystems] 1 'displays' descriptors matched in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json
+[Subsystems] No descriptors matched for  meshings in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json.
+GfxDevice: creating device client; threaded=1; jobified=1
+[XR] [8440] [13:01:17.693][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:17.693][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:17.693][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:17.693][Info   ] Available Layers: (0)
+[XR] [8440] [13:01:17.693][Error  ] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE
+Direct3D:
+    Version:  Direct3D 11.0 [level 11.1]
+    Renderer: NVIDIA GeForce RTX 3050 Laptop GPU (ID=0x25a2)
+    Vendor:   NVIDIA
+    VRAM:     3962 MB
+    Driver:   32.0.16.1091
+Begin MonoManager ReloadAssembly
+- Loaded All Assemblies, in  0.127 seconds
+- Finished resetting the current domain, in  0.002 seconds
+XRGeneral Settings awakening...
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Display
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Input
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Display
+[XR] [8440] [13:01:18.205][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[Subsystems] Loading plugin UnityOpenXR for subsystem OpenXR Display...
+[XR] [8440] [13:01:18.208][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:18.208][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:18.208][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [8440] [13:01:18.209][Info   ] Available Layers: (0)
+[XR] [8440] [13:01:18.209][Error  ] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE
+[Subsystems] Failed to initialize subsystem OpenXR Display [error: 1]
+[XR] [8440] [13:01:18.213][Error  ] xrPollEvent: XR_ERROR_FUNCTION_UNSUPPORTED
+[XR] [8440] [13:01:18.214][Info   ] 
+
+==== Start Unity OpenXR Diagnostic Report ====
+
+
+[XR] [8440] [13:01:18.214][Info   ] ==== Report Reason: System Shutdown ====
+
+
+[XR] [8440] [13:01:18.214][Info   ] ==== OpenXR Init Info ====
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] Stage 1 Missing Entry Points: (1)
+[XR] [8440] [13:01:18.214][Info   ]   xrInitializeLoaderKHR
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] ==== OpenXR Provider Info ====
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] Spec Version: 1.0.27
+[XR] [8440] [13:01:18.214][Info   ] Provider Version: 1.8.2
+[XR] [8440] [13:01:18.214][Info   ] App: SpatialTheater #3118937138
+[XR] [8440] [13:01:18.214][Info   ] Engine: 2022.3.22f1c1 #0
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] ==== OpenXR Runtime Info ====
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] Features requested to be enabled: (6)
+[XR] [8440] [13:01:18.214][Info   ]   HTC Vive Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ]   Khronos Simple Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ]   Meta Quest Touch Pro Controller Profile: Version=0.0.1, Company="Unity", Extensions="XR_FB_touch_controller_pro"
+[XR] [8440] [13:01:18.214][Info   ]   Microsoft Motion Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ]   Oculus Touch Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ]   Valve Index Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] Requested feature extensions not supported by runtime: (1)
+[XR] [8440] [13:01:18.214][Info   ]   XR_FB_touch_controller_pro: Feature="Meta Quest Touch Pro Controller Profile": Version=0.0.1, Company="Unity"
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] Available Layers: (0)
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] ==== Last 20 non-XR_SUCCESS returns ====
+[XR] [8440] [13:01:18.214][Info   ] [FAILURE] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE (4x)
+[XR] [8440] [13:01:18.214][Info   ] [FAILURE] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE (1x)
+[XR] [8440] [13:01:18.214][Info   ] [FAILURE] xrPollEvent: XR_ERROR_FUNCTION_UNSUPPORTED (1x)
+[XR] [8440] [13:01:18.214][Info   ] 
+[XR] [8440] [13:01:18.214][Info   ] ==== Last 20 Events ====
+[XR] [8440] [13:01:18.214][Info   ] 
+
+==== End Unity OpenXR Diagnostic Report ====
+
+
+<RI> Initializing input.
+
+New input system (experimental) initialized
+Using Windows.Gaming.Input
+<RI> Input initialized.
+
+<RI> Initialized touch support.
+
+UnloadTime: 0.786600 ms
+Loaded HRTF: default.
+[ST] Awake: SpatialTheater starting
+[ST][Settings] no settings.json yet (C:/Users/z1817/AppData/LocalLow/SpatialTheater/SpatialTheater\settings.json), defaults :: masterDb=-6.0 masterMuted=0 bass=OFF crossover=80Hz chDb=[] chMute=[] chDelayTrim=[] rt=3840x2160 screen=5.60x3.15 bright=1.00 mode=desktop screenMode=full 1920x1080 lastFile=(none)
+The referenced script on this Behaviour (Game Object '<null>') is missing!
+[ST][Video] Init renderTexture=3840x2160 (com.audioOutputMode=None)
+[ST][Screen] Built screen 5.6x3.15m at z=2.84
+[ST][Mode] mode=Desktop hmdActive=False
+[ST] Awake done: spatializer=Steam Audio Spatializer outputRate=48000 hmd=False
+[ST][Input] focus regained -> cursor relocked
+[ST] Command-line file: D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST] ==== LoadFile: D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST][Probe] file=test_5.1.flac codec=flac channels=6 layoutRaw='5.1' layout='5.1' rate=48000 duration=29.99s supported=True
+[ST][Decode] ok cacheHit=True channels=6 totalSamples=1439744 (30.0s) mode=pcm-stream dir=C:\Users\z1817\AppData\Local\Temp\SpatialTheater\b94ebffae974cdc6
+[ST][Delay] ch0 FL pos=(-1.80,1.00,2.60) dist=3.22m autoDelay=0.00ms trim=0.0ms
+[ST][Delay] ch1 FR pos=(1.80,1.00,2.60) dist=3.22m autoDelay=0.00ms trim=0.0ms
+[ST][Delay] ch2 FC pos=(0.00,1.00,2.90) dist=2.96m autoDelay=0.75ms trim=0.0ms
+[ST][Delay] ch3 LFE pos=(0.00,0.40,2.60) dist=2.86m autoDelay=1.04ms trim=0.0ms
+[ST][Delay] ch4 BL pos=(-1.60,1.20,-1.20) dist=2.04m autoDelay=3.44ms trim=0.0ms
+[ST][Delay] ch5 BR pos=(1.60,1.20,-1.20) dist=2.04m autoDelay=3.44ms trim=0.0ms
+[ST][Delay] applied ch0 FL auto=0.00ms trim=0.0ms shift=0.00ms -> 0.00ms (0 samples)
+[ST][Delay] applied ch1 FR auto=0.00ms trim=0.0ms shift=0.00ms -> 0.00ms (0 samples)
+[ST][Delay] applied ch2 FC auto=0.75ms trim=0.0ms shift=0.00ms -> 0.75ms (36 samples)
+[ST][Delay] applied ch3 LFE auto=1.04ms trim=0.0ms shift=0.00ms -> 1.04ms (50 samples)
+[ST][Delay] applied ch4 BL auto=3.44ms trim=0.0ms shift=0.00ms -> 3.44ms (165 samples)
+[ST][Delay] applied ch5 BR auto=3.44ms trim=0.0ms shift=0.00ms -> 3.44ms (165 samples)
+[ST][Mix] masterDb=-6.0 gain=0.501 bass=OFF crossover=80Hz lfe=True | FL:0.0dB,gain=1.000,delay=0.0ms  FR:0.0dB,gain=1.000,delay=0.0ms  FC:0.0dB,gain=1.000,delay=0.8ms  LFE:0.0dB,gain=1.000,delay=1.0ms  BL:0.0dB,gain=1.000,delay=3.4ms  BR:0.0dB,gain=1.000,delay=3.4ms  
+[ST][Ready] layout=5.1 channels=6 [0=FL 1=FR 2=FC 3=LFE 4=BL 5=BR] clipLength=29.99s samples=1439744 streaming=1 spatializer=Steam Audio Spatializer
+[ST][Video] Cleared (no video)
+[ST][Audio] PlayScheduled reason=play dsp=3.3787 lead=0.20s channels=6 offset=0.000s streamed=1
+[ST][Level] t=0.0s FL=-60.0dB(rms=0.0000)  FR=-60.0dB(rms=0.0000)  FC=-60.0dB(rms=0.0000)  LFE=-60.0dB(rms=0.0000)  BL=-60.0dB(rms=0.0000)  BR=-60.0dB(rms=0.0000)
+[ST][Input] lock=Locked focus=True mouseX=0.00 mouseY=0.00 mpos=(959.00, 540.00, 0.00)
+[ST][Settings] saved -> C:/Users/z1817/AppData/LocalLow/SpatialTheater/SpatialTheater\settings.json :: masterDb=-6.0 masterMuted=0 bass=OFF crossover=80Hz chDb=[0.0,0.0,0.0,0.0,0.0,0.0] chMute=[0,0,0,0,0,0] chDelayTrim=[0.0,0.0,0.0,0.0,0.0,0.0] rt=3840x2160 screen=5.60x3.15 bright=1.00 mode=desktop screenMode=full 1920x1080 lastFile=D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST][Level] t=1.8s FL=-42.2dB(rms=0.0154)  FR=-37.0dB(rms=0.0281)  FC=-60.0dB(rms=0.0000)  LFE=-60.0dB(rms=0.0000)  BL=-60.0dB(rms=0.0000)  BR=-49.7dB(rms=0.0065)
+[ST][SelfTest] begin: state=Playing time=2.77
+[ST][UI] channel 1(FR) muted=True AudioSource.volume=0.000
+[ST][Settings] saved -> C:/Users/z1817/AppData/LocalLow/SpatialTheater/SpatialTheater\settings.json :: masterDb=-6.0 masterMuted=0 bass=OFF crossover=80Hz chDb=[0.0,0.0,0.0,0.0,0.0,0.0] chMute=[0,1,0,0,0,0] chDelayTrim=[0.0,0.0,0.0,0.0,0.0,0.0] rt=3840x2160 screen=5.60x3.15 bright=1.00 mode=desktop screenMode=full 1920x1080 lastFile=D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST][Mix] channel 0(FL) db=-3.0 gain=0.708 AudioSource.volume=0.355
+[ST][UI] selected channel 0(FL) db -> -3.0 dB gain=0.708 AudioSource.volume=0.355
+[ST][Settings] saved -> C:/Users/z1817/AppData/LocalLow/SpatialTheater/SpatialTheater\settings.json :: masterDb=-6.0 masterMuted=0 bass=OFF crossover=80Hz chDb=[-3.0,0.0,0.0,0.0,0.0,0.0] chMute=[0,1,0,0,0,0] chDelayTrim=[0.0,0.0,0.0,0.0,0.0,0.0] rt=3840x2160 screen=5.60x3.15 bright=1.00 mode=desktop screenMode=full 1920x1080 lastFile=D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST][SelfTest] after changes: FL:db=-3.0,gain=0.708,muted=0,src=0.355  FR:db=0.0,gain=1.000,muted=1,src=0.000  FC:db=0.0,gain=1.000,muted=0,src=0.501  LFE:db=0.0,gain=1.000,muted=0,src=0.501  BL:db=0.0,gain=1.000,muted=0,src=0.501  BR:db=0.0,gain=1.000,muted=0,src=0.501  
+[ST][Level] selftest-during-play FL=-60.0dB(rms=0.0016)  FR=-60.0dB(rms=0.0037)  FC=-54.5dB(rms=0.0038)  LFE=-45.3dB(rms=0.0108)  BL=-38.6dB(rms=0.0234)  BR=-38.0dB(rms=0.0251)
+[ST][Audio] PlayScheduled reason=seek dsp=7.0747 lead=0.12s channels=6 offset=8.576s streamed=1
+[ST][Audio] Seek 3.576s -> 8.576s (wasPlaying=True, state=Playing)
+[ST][Level] t=8.7s FL=-60.0dB(rms=0.0000)  FR=-60.0dB(rms=0.0000)  FC=-60.0dB(rms=0.0000)  LFE=-60.0dB(rms=0.0000)  BL=-45.5dB(rms=0.0106)  BR=-38.6dB(rms=0.0233)
+[ST][SelfTest] after seek: time=9.67 state=Playing
+[ST][Audio] Paused at 9.672s
+[ST][SelfTest] paused: time=9.67
+[ST][Audio] PlayScheduled reason=resume dsp=8.8327 lead=0.15s channels=6 offset=9.672s streamed=1
+[ST][Level] t=10.0s FL=-60.0dB(rms=0.0000)  FR=-60.0dB(rms=0.0000)  FC=-60.0dB(rms=0.0020)  LFE=-60.0dB(rms=0.0000)  BL=-60.0dB(rms=0.0000)  BR=-60.0dB(rms=0.0000)
+[ST][Input] lock=Locked focus=True mouseX=0.05 mouseY=0.05 mpos=(960.00, 540.00, 0.00)
+[ST][Audio] PlayScheduled reason=restart dsp=9.8353 lead=0.15s channels=6 offset=0.000s streamed=1
+[ST][UI] channel 1(FR) muted=False AudioSource.volume=0.501
+[ST][Mix] channel 1(FR) db=3.0 gain=1.413 AudioSource.volume=0.708
+[ST][UI] selected channel 1(FR) db -> 3.0 dB gain=1.413 AudioSource.volume=0.708
+[ST][UI] master muted=True
+[ST][UI] master muted=False
+[ST][Level] t=1.4s FL=-52.3dB(rms=0.0069)  FR=-60.0dB(rms=0.0000)  FC=-44.5dB(rms=0.0118)  LFE=-60.0dB(rms=0.0012)  BL=-60.0dB(rms=0.0000)  BR=-50.7dB(rms=0.0058)
+[ST][Mode] mode=VR hmdActive=False
+[ST][Settings] saved -> C:/Users/z1817/AppData/LocalLow/SpatialTheater/SpatialTheater\settings.json :: masterDb=-6.0 masterMuted=0 bass=OFF crossover=80Hz chDb=[-3.0,3.0,0.0,0.0,0.0,0.0] chMute=[0,0,0,0,0,0] chDelayTrim=[0.0,0.0,0.0,0.0,0.0,0.0] rt=3840x2160 screen=5.60x3.15 bright=1.00 mode=desktop screenMode=full 1920x1080 lastFile=D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_5.1.flac
+[ST][Mode] mode=Desktop hmdActive=False
+[ST][SelfTest] browser open=True
+[ST][SelfTest] browser open=False
+[ST][SelfTest] end: state=Playing time=2.88
+[ST][Input] lock=Locked focus=True mouseX=0.00 mouseY=0.00 mpos=(959.00, 540.00, 0.00)
+[ST][Level] t=3.3s FL=-46.4dB(rms=0.0135)  FR=-60.0dB(rms=0.0000)  FC=-60.0dB(rms=0.0018)  LFE=-51.5dB(rms=0.0053)  BL=-43.9dB(rms=0.0127)  BR=-38.6dB(rms=0.0235)
+[ST][Level] t=5.4s FL=-60.0dB(rms=0.0018)  FR=-43.4dB(rms=0.0096)  FC=-49.8dB(rms=0.0065)  LFE=-40.6dB(rms=0.0187)  BL=-37.9dB(rms=0.0254)  BR=-60.0dB(rms=0.0019)
+[ST][Level] t=7.4s FL=-53.3dB(rms=0.0061)  FR=-33.7dB(rms=0.0292)  FC=-42.7dB(rms=0.0147)  LFE=-60.0dB(rms=0.0015)  BL=-55.6dB(rms=0.0033)  BR=-49.9dB(rms=0.0064)
+[ST][Input] lock=Locked focus=True mouseX=-0.05 mouseY=0.00 mpos=(959.00, 539.00, 0.00)
+[ST][Level] t=9.4s FL=-43.7dB(rms=0.0184)  FR=-55.5dB(rms=0.0024)  FC=-60.0dB(rms=0.0019)  LFE=-52.0dB(rms=0.0050)  BL=-45.9dB(rms=0.0101)  BR=-39.4dB(rms=0.0213)
+[ST][Level] t=11.4s FL=-60.0dB(rms=0.0024)  FR=-45.0dB(rms=0.0080)  FC=-47.2dB(rms=0.0088)  LFE=-40.9dB(rms=0.0181)  BL=-38.8dB(rms=0.0230)  BR=-60.0dB(rms=0.0018)
+[ST][Input] lock=Locked focus=True mouseX=0.00 mouseY=0.00 mpos=(959.00, 539.00, 0.00)
+[ST][Level] t=13.4s FL=-51.9dB(rms=0.0071)  FR=-32.7dB(rms=0.0326)  FC=-42.3dB(rms=0.0154)  LFE=-60.0dB(rms=0.0014)  BL=-56.9dB(rms=0.0029)  BR=-49.4dB(rms=0.0067)
+[ST][Level] t=15.4s FL=-44.0dB(rms=0.0178)  FR=-54.5dB(rms=0.0027)  FC=-59.6dB(rms=0.0021)  LFE=-52.2dB(rms=0.0049)  BL=-46.0dB(rms=0.0100)  BR=-39.5dB(rms=0.0212)
+[ST][Level] t=17.4s FL=-60.0dB(rms=0.0022)  FR=-45.9dB(rms=0.0071)  FC=-47.5dB(rms=0.0084)  LFE=-41.1dB(rms=0.0176)  BL=-38.6dB(rms=0.0233)  BR=-60.0dB(rms=0.0018)
+[ST][Input] lock=Locked focus=True mouseX=0.00 mouseY=0.00 mpos=(960.00, 540.00, 0.00)

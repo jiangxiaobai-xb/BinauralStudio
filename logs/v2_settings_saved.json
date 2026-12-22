@@ -1,0 +1,42 @@
+{
+    "version": 1,
+    "masterDb": -10.0,
+    "masterMuted": false,
+    "bassManagement": true,
+    "bassCrossover": 100.0,
+    "channelDb": [
+        3.0,
+        0.0,
+        -4.5,
+        0.0,
+        0.0,
+        0.0
+    ],
+    "channelMute": [
+        false,
+        true,
+        false,
+        false,
+        false,
+        false
+    ],
+    "channelDelayMs": [
+        0.0,
+        0.0,
+        2.5,
+        0.0,
+        0.0,
+        0.0
+    ],
+    "rtWidth": 3840,
+    "rtHeight": 2160,
+    "screenWidth": 5.599999904632568,
+    "screenHeight": 3.1500000953674318,
+    "screenBrightness": 1.0,
+    "lastFile": "D:\\Projects\\SpatialTheater\\Build\\SpatialTheater_Data\\StreamingAssets\\Audio\\test_5.1.flac",
+    "mode": "desktop",
+    "screenMode": "full",
+    "windowWidth": 1920,
+    "windowHeight": 1080,
+    "selectedChannel": 0
+}

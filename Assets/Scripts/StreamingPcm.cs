@@ -1,0 +1,137 @@
+using System;
+using System.IO;
+using UnityEngine;
+
+namespace SpatialTheater
+{
+    /// <summary>
+    /// Disk-backed mono 48k f32le (32-bit float) PCM stream consumed by AudioClip.Create(..., stream=true).
+    /// Keeps memory flat regardless of file length. Supports per-channel calibration delay
+    /// (output frame k plays content frame k - delaySamples; leading frames are silence) and
+    /// computes a per-block RMS for the UI level meter.
+    /// </summary>
+    public class StreamingPcm
+    {
+        public const int SampleRate = 48000;
+        public readonly int totalSamples;
+        public readonly string path;
+        public int delaySamples;          // mutable at runtime (calibration trim)
+
+        readonly object gate = new object();
+        FileStream fs;
+        byte[] bytes = new byte[4096 * 2];
+        long contentPos = 0;              // next content sample to emit (may be negative at start)
+        float lastRms = 0f;
+        long readCalls = 0;
+        long underruns = 0;
+
+        public StreamingPcm(string path, int totalSamples, int delaySamples)
+        {
+            this.path = path;
+            this.totalSamples = totalSamples;
+            this.delaySamples = delaySamples;
+        }
+
+        public float LastBlockRms { get { return lastRms; } }
+        public long ReadCalls { get { return readCalls; } }
+        public long Underruns { get { return underruns; } }
+
+        public long Position
+        {
+            get { lock (gate) { return contentPos; } }
+        }
+
+        public AudioClip CreateClip()
+        {
+            return AudioClip.Create("st_stream_" + Path.GetFileNameWithoutExtension(path),
+                totalSamples, 1, SampleRate, true, OnRead);
+        }
+
+        /// <summary>Seek the content timeline to content sample (delay is applied on top automatically).</summary>
+        public void Seek(long contentSample)
+        {
+            lock (gate)
+            {
+                contentPos = Math.Max(0, contentSample) - delaySamples;
+            }
+        }
+
+        void Open()
+        {
+            fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 64, FileOptions.None);
+        }
+
+        void OnRead(float[] data)
+        {
+            lock (gate)
+            {
+                readCalls++;
+                int n = data.Length;
+                if (fs == null)
+                {
+                    try { Open(); }
+                    catch { for (int i = 0; i < n; i++) data[i] = 0f; lastRms = 0f; return; }
+                }
+                int written = 0;
+
+                // leading silence while the delay line fills
+                if (contentPos < 0)
+                {
+                    int zeros = (int)Math.Min((long)n, -contentPos);
+                    for (int i = 0; i < zeros; i++) data[i] = 0f;
+                    contentPos += zeros;
+                    written = zeros;
+                }
+
+                int need = n - written;
+                if (need > 0)
+                {
+                    long wantBytes = contentPos * 4L;
+                    if (wantBytes < 0) wantBytes = 0;
+                    try
+                    {
+                        if (fs.Position != wantBytes) fs.Position = wantBytes;
+                        if (bytes.Length < need * 4) bytes = new byte[need * 4];
+                        int got = 0;
+                        long want = (long)need * 4;
+                        while (got < want)
+                        {
+                            int r = fs.Read(bytes, got, (int)(want - got));
+                            if (r <= 0) break;
+                            got += r;
+                        }
+                        int frames = got / 4;
+                        for (int i = 0; i < frames; i++)
+                        {
+                            data[written + i] = BitConverter.ToSingle(bytes, i * 4);
+                        }
+                        for (int i = written + frames; i < n; i++) data[i] = 0f;
+                        if (frames < need) underruns++;
+                        contentPos += frames;
+                        if (frames < need) contentPos = totalSamples; // stop spinning at EOF
+                    }
+                    catch
+                    {
+                        for (int i = written; i < n; i++) data[i] = 0f;
+                    }
+                }
+
+                double sum = 0;
+                for (int i = 0; i < n; i++) sum += data[i] * data[i];
+                lastRms = (float)Math.Sqrt(sum / Math.Max(1, n));
+            }
+        }
+
+        public void Close()
+        {
+            lock (gate)
+            {
+                if (fs != null)
+                {
+                    try { fs.Dispose(); } catch { }
+                    fs = null;
+                }
+            }
+        }
+    }
+}

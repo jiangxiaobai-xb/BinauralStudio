@@ -1,0 +1,209 @@
+// Tessendorf FFT ocean, ported from IanCadle/Ultra-Water (MIT) OceanSim.js
+// 4 cascades of 256^2 stacked in a 256x1024 atlas.
+#pragma kernel InitH0
+#pragma kernel Evolve
+#pragma kernel FFT
+#pragma kernel Assemble
+#pragma target 5.0
+
+static const float PI = 3.14159265359;
+static const float G = 9.81;
+static const float ST = 7.4e-5;
+static const float LOOP = 300.0;
+static const uint N = 256;
+
+float2 cmul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float omega(float k) { return sqrt(G * k + ST * k * k * k); }
+
+float4 _SpecA[2];   // scale, angle, spreadBlend, swell
+float4 _SpecB[2];   // alpha, peakOmega, gamma, shortWavesFade
+float4 _Length;     // cascade lengths
+float4 _Cut;        // cascade cuts
+float _CapFade;
+uint _Seed;
+float _Time;
+int _Cascade;
+float _Lambda;
+float _Dt;
+float _FoamRecovery;
+int _Sub;
+int _Vertical;
+
+Texture2D<float4> _H0;
+RWTexture2D<float4> _H0W;
+Texture2D<float4> _In0;
+Texture2D<float4> _In1;
+Texture2D<float4> _Prev;
+RWTexture2D<float4> _Out0;
+RWTexture2D<float4> _Out1;
+RWTexture2D<float4> _Disp;
+RWTexture2D<float4> _Slope;
+
+uint2 pcg2d(uint2 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    return v;
+}
+
+float2 gauss(int2 id, int c)
+{
+    // wrap signed cell coords the same way the GLSL uvec2 cast does
+    uint2 uid = uint2((uint)id.x, (uint)id.y);
+    uint2 h = pcg2d(uid + uint2((uint)c * 7919u, (uint)c * 104729u) + _Seed);
+    float u1 = (float(h.x) + 1.0) / 4294967296.0;
+    float u2 = float(h.y) / 4294967296.0;
+    float r = sqrt(-2.0 * log(u1));
+    return r * float2(cos(2.0 * PI * u2), sin(2.0 * PI * u2));
+}
+
+float jonswap(float w, float4 a, float4 b)
+{
+    float wp = b.y;
+    float sigma = w <= wp ? 0.07 : 0.09;
+    float r = exp(-(w - wp) * (w - wp) / (2.0 * sigma * sigma * wp * wp));
+    float iw = 1.0 / w;
+    float q = wp * iw;
+    return a.x * b.x * G * G * iw * iw * iw * iw * iw * exp(-1.25 * q * q * q * q) * pow(b.z, r);
+}
+
+float normalisation(float s)
+{
+    float s2 = s * s, s3 = s2 * s, s4 = s3 * s;
+    if (s < 5.0) return -0.000564 * s4 + 0.00776 * s3 - 0.044 * s2 + 0.192 * s + 0.163;
+    return -4.80e-08 * s4 + 1.07e-05 * s3 - 9.53e-04 * s2 + 5.90e-02 * s + 3.93e-01;
+}
+
+float directional(float theta, float w, float4 a, float4 b)
+{
+    float x = w / b.y;
+    float s = x > 1.0 ? 9.77 * pow(x, -2.5) : 6.97 * pow(x, 5.0);
+    s += 16.0 * tanh(min(x, 20.0)) * a.w * a.w;
+    float t = theta - a.y;
+    float cosine2s = normalisation(s) * pow(abs(cos(0.5 * t)), 2.0 * s);
+    return lerp(2.0 / PI * cos(t) * cos(t), cosine2s, a.z);
+}
+
+float2 h0(int2 id, int c)
+{
+    float L = _Length[c];
+    float dk = 2.0 * PI / L;
+    float2 k = float2(id - int(N) / 2) * dk;
+    float kl = length(k);
+    float lo = c == 0 ? 1e-4 : _Cut[c - 1];
+    float hi = c == 3 ? 1e4 : _Cut[c];
+    if (kl < lo || kl > hi) return float2(0.0, 0.0);
+    float w = omega(kl);
+    float dwdk = (G + 3.0 * ST * kl * kl) / (2.0 * w);
+    float theta = atan2(k.y, k.x);
+    float S = 0.0;
+    for (int i = 0; i < 2; i++)
+    {
+        if (_SpecA[i].x <= 0.0) continue;
+        float fade = c == 3 ? _CapFade : _SpecB[i].w;
+        S += jonswap(w, _SpecA[i], _SpecB[i]) * directional(theta, w, _SpecA[i], _SpecB[i])
+           * exp(-fade * fade * kl * kl);
+    }
+    return gauss(id, c) * sqrt(2.0 * S * dwdk / kl * dk * dk);
+}
+
+[numthreads(8, 8, 1)]
+void InitH0(uint3 dtid : SV_DispatchThreadID)
+{
+    int x = (int)dtid.x;
+    int y = (int)dtid.y;
+    if (x >= (int)N || y >= (int)N * 4) return;
+    int c = y / (int)N;
+    int idy = y - c * (int)N;
+    float2 a = h0(int2(x, idy), c);
+    float2 b = h0(int2(((int)N - x) % (int)N, ((int)N - idy) % (int)N), c);
+    _H0W[uint2(x, y)] = float4(a.x, a.y, b.x, -b.y);
+}
+
+float2 pack2(float2 a, float2 b) { return float2(a.x - b.y, a.y + b.x); }
+
+[numthreads(8, 8, 1)]
+void Evolve(uint3 dtid : SV_DispatchThreadID)
+{
+    int x = (int)dtid.x;
+    int y = (int)dtid.y;
+    if (x >= (int)N || y >= (int)N * 4) return;
+    int c = y / (int)N;
+    int idy = y - c * (int)N;
+    float2 k = float2(x - (int)N / 2, idy - (int)N / 2) * (2.0 * PI / _Length[c]);
+    float kl = length(k);
+    float ik = kl > 1e-6 ? 1.0 / kl : 0.0;
+    const float W0 = 2.0 * PI / LOOP;
+    float ph = 2.0 * PI * frac(floor(omega(kl) / W0) * (_Time / LOOP));
+    float2 e = float2(cos(ph), sin(ph));
+    float4 h0v = _H0[uint2(x, y)];
+    float2 h = cmul(h0v.xy, e) + cmul(h0v.zw, float2(e.x, -e.y));
+    float2 ih = float2(-h.y, h.x);
+
+    float2 dx = ih * k.x * ik;
+    float2 dz = ih * k.y * ik;
+    float2 dxdx = -h * k.x * k.x * ik;
+    float2 dzdz = -h * k.y * k.y * ik;
+    float2 dxdz = -h * k.x * k.y * ik;
+    float2 dydx = ih * k.x;
+    float2 dydz = ih * k.y;
+
+    _Out0[uint2(x, y)] = float4(pack2(dx, dz), pack2(h, dxdz));
+    _Out1[uint2(x, y)] = float4(pack2(dydx, dydz), pack2(dxdx, dzdz));
+}
+
+[numthreads(8, 8, 1)]
+void FFT(uint3 dtid : SV_DispatchThreadID)
+{
+    int px = (int)dtid.x;
+    int py = (int)dtid.y;
+    if (px >= (int)N || py >= (int)N * 4) return;
+    int i = _Vertical == 1 ? py % (int)N : px;
+    int hs = _Sub >> 1;
+    int e = (i / _Sub) * hs + (i & (hs - 1));
+    int2 pe, po;
+    if (_Vertical == 1)
+    {
+        int base = py - i;
+        pe = int2(px, base + e);
+        po = int2(px, base + e + (int)N / 2);
+    }
+    else
+    {
+        pe = int2(e, py);
+        po = int2(e + (int)N / 2, py);
+    }
+    float a = 2.0 * PI * float(i & (_Sub - 1)) / float(_Sub);
+    float2 tw = float2(cos(a), sin(a));
+    float4 e0 = _In0[uint2(pe.x, pe.y)];
+    float4 o0 = _In0[uint2(po.x, po.y)];
+    float4 e1 = _In1[uint2(pe.x, pe.y)];
+    float4 o1 = _In1[uint2(po.x, po.y)];
+    _Out0[uint2(px, py)] = float4(e0.xy + cmul(tw, o0.xy), e0.zw + cmul(tw, o0.zw));
+    _Out1[uint2(px, py)] = float4(e1.xy + cmul(tw, o1.xy), e1.zw + cmul(tw, o1.zw));
+}
+
+[numthreads(8, 8, 1)]
+void Assemble(uint3 dtid : SV_DispatchThreadID)
+{
+    int x = (int)dtid.x;
+    int y = (int)dtid.y;
+    if (x >= (int)N || y >= (int)N) return;
+    int2 id = int2(x, y);
+    int2 p = id + int2(0, _Cascade * (int)N);
+    float s = ((x + y) & 1) == 0 ? 1.0 : -1.0;
+    float4 a = _In0[uint2(p.x, p.y)] * s; // Dx, Dz, Dy, Dxz
+    float4 b = _In1[uint2(p.x, p.y)] * s; // Dyx, Dyz, Dxx, Dzz
+    float dxx = _Lambda * b.z;
+    float dzz = _Lambda * b.w;
+    float dxz = _Lambda * a.w;
+    float jac = (1.0 + dxx) * (1.0 + dzz) - dxz * dxz;
+    float2 slope = b.xy / max(float2(1.0 + dxx, 1.0 + dzz), float2(0.2, 0.2));
+    float prev = _Prev[uint2(x, y)].w;
+    float turb = min(jac, prev + _Dt * _FoamRecovery / max(jac, 0.5));
+    _Disp[uint2(x, y)] = float4(_Lambda * a.x, a.z, _Lambda * a.y, turb);
+    _Slope[uint2(x, y)] = float4(slope, slope * slope);
+}

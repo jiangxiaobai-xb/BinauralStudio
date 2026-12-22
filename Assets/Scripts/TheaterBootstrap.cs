@@ -1,0 +1,716 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Networking;
+
+namespace SpatialTheater
+{
+    /// <summary>
+    /// Scene entry point. Builds room + rigs + audio engine + UI at runtime, then loads
+    /// the file given on the command line (or via the in-app browser).
+    /// </summary>
+    public class TheaterBootstrap : MonoBehaviour
+    {
+        public AudioEngine engine;
+        public TheaterUI ui;
+        public DesktopRig desktopRig;
+        public XRRig xrRig;
+        public ModeSwitcher switcher;
+        public ScreenSurface screen;
+        public LyricsView lyrics;
+        public OceanScene oceanScene;
+
+        public bool busy;
+        public string statusLine = "";
+        public float progress;
+        public string errorText = "";
+        public bool autoPlay = true;
+        public bool selfTest = false;
+        public string lastPath = "";
+        public int rtWidth = 3840;
+        public int rtHeight = 2160;
+        float syncCooldown = 0f;
+        float syncLogTimer = 0f;
+        bool demoWalk = false;
+        bool hasCamPose = false;
+        float camX, camZ, camYaw, camPitch;
+        volatile bool cancelDecode = false;
+        string pendingPath = null;
+        bool settingsTest = false;
+        bool bassTest = false;
+        float cliRange = -1f;
+        float cliReverb = -1f;
+        bool summonOnStart = false;
+        float resumeTime = -1f;
+        bool resumePlay = false;
+
+        void Awake()
+        {
+            Application.targetFrameRate = 90;
+            Debug.Log("[ST] Awake: SpatialTheater starting");
+
+            // ---- v2 batch A: persistent settings
+            SettingsData st = SettingsStore.Load();
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a == "-allch") { st.forceAllChannels = true; Debug.Log("[ST][AllCh] -allch CLI flag -> ON"); }
+
+            // -cam=x,z,yaw,pitch : start pose (used for automated screenshots)
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (a == null) continue;
+                if (a == "-stdemo") demoWalk = true;
+                if (a == "-summon") summonOnStart = true;
+                if (a.StartsWith("-range="))
+                {
+                    float rv;
+                    if (float.TryParse(a.Substring(7), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rv))
+                        cliRange = rv;
+                }
+                if (a.StartsWith("-reverb="))
+                {
+                    float rv;
+                    if (float.TryParse(a.Substring(8), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rv))
+                        cliReverb = rv;
+                }
+                if (a.StartsWith("-cam="))
+                {
+                    string[] p = a.Substring(5).Split(',');
+                    float fx, fz, fy, fp;
+                    if (p.Length >= 3 &&
+                        float.TryParse(p[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fx) &&
+                        float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fz) &&
+                        float.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fy))
+                    {
+                        fp = 0f;
+                        if (p.Length >= 4)
+                            float.TryParse(p[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fp);
+                        camX = fx; camZ = fz; camYaw = fy; camPitch = fp; hasCamPose = true;
+                    }
+                }
+            }
+
+            // -rt=4096x2048 / -rt=7680x4320 : override the screen RenderTexture size
+            bool rtFromCli = false;
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (a != null && a.StartsWith("-rt="))
+                {
+                    string[] parts = a.Substring(4).Split('x', 'X');
+                    int w, h;
+                    if (parts.Length == 2 && int.TryParse(parts[0], out w) && int.TryParse(parts[1], out h) && w >= 320 && h >= 240)
+                    {
+                        rtWidth = w;
+                        rtHeight = h;
+                        rtFromCli = true;
+                    }
+                }
+            }
+            if (!rtFromCli)
+            {
+                rtWidth = st.rtWidth;
+                rtHeight = st.rtHeight;
+            }
+            SettingsStore.Current.rtWidth = rtWidth;
+            SettingsStore.Current.rtHeight = rtHeight;
+
+
+            RoomBuilder.Build(transform);
+
+            screen = new GameObject("ScreenSurface").AddComponent<ScreenSurface>();
+            screen.transform.SetParent(transform, false);
+            screen.Build(transform, rtWidth, rtHeight);
+
+            // ---- desktop rig
+            var drGo = new GameObject("DesktopRig");
+            var dcamGo = new GameObject("DesktopCamera");
+            dcamGo.tag = "MainCamera";
+            var dcam = dcamGo.AddComponent<Camera>();
+            dcam.clearFlags = CameraClearFlags.SolidColor;
+            dcam.backgroundColor = new Color(0.02f, 0.02f, 0.03f, 1f);
+            dcam.fieldOfView = 78f;
+            dcam.nearClipPlane = 0.05f;
+            dcam.farClipPlane = 100f;
+            dcamGo.AddComponent<AudioListener>();
+            try { dcamGo.AddComponent<SteamAudio.SteamAudioListener>(); } catch { }
+            desktopRig = drGo.AddComponent<DesktopRig>();
+            desktopRig.Build(dcam);
+
+            // ---- XR rig
+            var xrGo = new GameObject("XRRig");
+            var xcamGo = new GameObject("XRCamera");
+            xcamGo.tag = "Untagged";
+            var xcam = xcamGo.AddComponent<Camera>();
+            xcam.clearFlags = CameraClearFlags.SolidColor;
+            xcam.backgroundColor = new Color(0.02f, 0.02f, 0.03f, 1f);
+            xcam.nearClipPlane = 0.05f;
+            xcam.farClipPlane = 100f;
+            var xlistener = xcamGo.AddComponent<AudioListener>();
+            try { xcamGo.AddComponent<SteamAudio.SteamAudioListener>(); } catch { }
+            xrRig = xrGo.AddComponent<XRRig>();
+            xrRig.Build(xcam, xlistener);
+
+            // ---- audio engine (v2: dB gain, bass management, delays from settings)
+            var engGo = new GameObject("AudioEngine");
+            engine = engGo.AddComponent<AudioEngine>();
+            engine.masterDb = st.masterDb;
+            engine.masterMuted = st.masterMuted;
+            engine.bassEnabled = st.bassManagement;
+            engine.bassCrossover = st.bassCrossover;
+            engine.reverbMix = Mathf.Clamp01(st.reverbMix);
+            if (st.eqGainsDb != null && st.eqGainsDb.Length == AudioEngine.EqBandCount)
+                Array.Copy(st.eqGainsDb, engine.eqGainsDb, AudioEngine.EqBandCount);
+
+            // ---- UI
+            if (FindObjectOfType<EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.AddComponent<EventSystem>();
+                es.AddComponent<StandaloneInputModule>();
+            }
+            var uiGo = new GameObject("TheaterUI");
+            ui = uiGo.AddComponent<TheaterUI>();
+            ui.Build(engine, this);
+
+            // ---- lyric page on the big screen
+            var lvGo = new GameObject("LyricsView");
+            lvGo.transform.SetParent(transform, false);
+            lyrics = lvGo.AddComponent<LyricsView>();
+            lyrics.Build(engine);
+
+            // ---- mode switching
+            switcher = gameObject.AddComponent<ModeSwitcher>();
+            switcher.Build(desktopRig, xrRig);
+
+            // ---- optional seaside platform environment (FFT ocean)
+            oceanScene = OceanScene.Create(transform);
+
+            string spatializer = "?";
+            try { spatializer = AudioSettings.GetSpatializerPluginName(); } catch { }
+            if (hasCamPose && desktopRig != null)
+            {
+                desktopRig.ApplyPose(camX, camZ, camYaw, camPitch);
+                Debug.Log(string.Format("[ST][Demo] initial pose x={0:F2} z={1:F2} yaw={2:F1} pitch={3:F1}", camX, camZ, camYaw, camPitch));
+            }
+            Debug.Log("[ST] Awake done: spatializer=" + spatializer +
+                      " outputRate=" + AudioSettings.outputSampleRate +
+                      " hmd=" + UnityEngine.XR.XRSettings.isDeviceActive);
+        }
+
+        void Start()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            string file = null;
+            for (int i = 1; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (a == "-sttest") { selfTest = true; continue; }
+                if (a == "-stsettest") { settingsTest = true; continue; }
+                if (a == "-stbasstest") { bassTest = true; continue; }
+                if (a == "-noautoplay") { autoPlay = false; continue; }
+                if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
+                if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
+                if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
+                if (a.StartsWith("-")) continue;
+                if (file == null) file = a;
+            }
+
+            if (!string.IsNullOrEmpty(file))
+            {
+                Debug.Log("[ST] Command-line file: " + file);
+                if (!File.Exists(file))
+                {
+                    Fail("找不到文件: " + file);
+                    return;
+                }
+                StartCoroutine(LoadRoutine(file, selfTest));
+            }
+            else
+            {
+                string lf = SettingsStore.Current.lastFile;
+                if (!string.IsNullOrEmpty(lf) && File.Exists(lf))
+                {
+                    Debug.Log("[ST][Settings] auto-resume lastFile: " + lf);
+                    StartCoroutine(LoadRoutine(lf, selfTest));
+                }
+                else
+                {
+                    Debug.Log("[ST] No input file on command line; press O to browse.");
+                }
+            }
+
+            if (SettingsStore.Current.screenMode == "window")
+                StartCoroutine(ApplyWindowMode());
+
+            // restore saved VR/desktop mode
+            if (SettingsStore.Current.mode == "vr" && switcher != null && !ModeSwitcher.IsVR)
+            {
+                switcher.SetMode(true);
+                Debug.Log("[ST][Settings] restored mode=vr");
+            }
+
+            if (demoWalk) StartCoroutine(DemoWalkRoutine());
+
+            if (oceanScene != null)
+            {
+                string sm = SettingsStore.Current.sceneMode;
+                if (!OceanScene.IsValidScene(sm)) sm = "theater";
+                oceanScene.SetScene(sm);
+                oceanScene.SetWaveAmp(SettingsStore.Current.waveHeight);
+                Debug.Log("[ST][Scene] start scene=" + sm);
+            }
+        }
+
+        IEnumerator ApplyWindowMode()
+        {
+            yield return new WaitForSeconds(0.5f);
+            try
+            {
+                Screen.SetResolution(SettingsStore.Current.windowWidth, SettingsStore.Current.windowHeight, FullScreenMode.Windowed);
+                Debug.Log("[ST][Settings] restored window mode " + SettingsStore.Current.windowWidth + "x" + SettingsStore.Current.windowHeight);
+            }
+            catch (Exception e) { Debug.LogWarning("[ST][Settings] window mode failed: " + e.Message); }
+        }
+
+        /// <summary>-stdemo: drives the desktop rig through the same MoveStep/TurnStep path WASD + mouse use.</summary>
+        IEnumerator DemoWalkRoutine()
+        {
+            yield return new WaitForSeconds(3f);
+            if (desktopRig == null) yield break;
+            Vector3 p0 = desktopRig.transform.position;
+            Debug.Log(string.Format("[ST][Demo] walk start pos=({0:F2},{1:F2}) yaw={2:F1}", p0.x, p0.z, desktopRig.yaw));
+            float t = 0f;
+            while (t < 1.2f)
+            {
+                desktopRig.MoveStep(1f, 0f, desktopRig.runSpeed * 0.6f, Time.deltaTime); // strafe right (D)
+                desktopRig.TurnStep(25f * Time.deltaTime, 0f);                          // mouse look right
+                t += Time.deltaTime;
+                yield return null;
+            }
+            Vector3 p1 = desktopRig.transform.position;
+            Debug.Log(string.Format("[ST][Demo] walk done pos=({0:F2},{1:F2}) yaw={2:F1} moved={3:F2}m",
+                p1.x, p1.z, desktopRig.yaw, Vector3.Distance(p0, p1)));
+        }
+
+        public void LoadFile(string path)
+        {
+            if (busy)
+            {
+                Debug.Log("[ST][Decode] cancel current load, switch to: " + path);
+                pendingPath = path;
+                cancelDecode = true;
+                return;
+            }
+            errorText = "";
+            StartCoroutine(LoadRoutine(path, false));
+        }
+
+        /// <summary>Toggle "force all channels" (upmix to full bed) and reload the current file from cache, keeping playback position.</summary>
+        public void ToggleForceAll()
+        {
+            bool v = !SettingsStore.Current.forceAllChannels;
+            SettingsStore.Current.forceAllChannels = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][AllCh] force all channels -> " + (v ? "ON" : "OFF"));
+            if (string.IsNullOrEmpty(lastPath)) return;
+            resumeTime = engine.CurrentTime;
+            resumePlay = (engine.state == AudioEngine.State.Playing);
+            StartCoroutine(LoadRoutine(lastPath, false));
+        }
+
+        /// <summary>ESC during decode: abort ffmpeg and drop the pending load.</summary>
+        public void CancelLoad()
+        {
+            if (!busy) return;
+            pendingPath = null;
+            cancelDecode = true;
+            Debug.Log("[ST][Decode] cancel requested by user");
+        }
+
+        void Fail(string msg)
+        {
+            busy = false;
+            errorText = msg;
+            statusLine = msg;
+            Debug.LogError("[ST][Error] " + msg);
+        }
+
+        IEnumerator LoadRoutine(string path, bool runSelfTest)
+        {
+            busy = true;
+            cancelDecode = false;
+            errorText = "";
+            progress = 0f;
+            statusLine = "探测中…";
+            lastPath = path;
+            Debug.Log("[ST] ==== LoadFile: " + path);
+
+            MediaInfo info = null;
+            Task probe = Task.Run(delegate { info = MediaProbe.Probe(path); });
+            while (!probe.IsCompleted) yield return null;
+
+            if (probe.IsFaulted || info == null)
+            {
+                Fail("探测异常: " + (probe.Exception != null ? probe.Exception.GetBaseException().Message : "unknown"));
+                yield break;
+            }
+            if (!info.ok)
+            {
+                Fail(info.error);
+                yield break;
+            }
+
+            Debug.Log(string.Format(
+                "[ST][Probe] file={0} codec={1} channels={2} layoutRaw='{3}' layout='{4}' rate={5} duration={6:F2}s supported={7}{8}",
+                Path.GetFileName(path), info.codec, info.channels, info.rawLayout, info.layout,
+                info.sampleRate, info.duration, info.supported,
+                string.IsNullOrEmpty(info.error) ? "" : (" note=" + info.error)));
+
+            // ---- decode (ffmpeg channelsplit -> raw PCM per channel) on a worker thread
+            statusLine = "解码中…  (ESC 取消)";
+            DecodeResult dr = null;
+            float dp = 0f;
+            Task dec = Task.Run(delegate
+            {
+                dr = Decoder.Decode(info, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
+            });
+            while (!dec.IsCompleted)
+            {
+                progress = Mathf.Clamp01(dp);
+                statusLine = "解码中 " + Mathf.RoundToInt(progress * 100f) + "%  (ESC 取消 / 换文件)";
+                yield return null;
+            }
+            if (dec.IsFaulted || dr == null)
+            {
+                if (cancelDecode)
+                {
+                    Debug.Log("[ST][Decode] canceled (exception path)");
+                    cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
+                    string nx0 = pendingPath; pendingPath = null;
+                    if (!string.IsNullOrEmpty(nx0)) StartCoroutine(LoadRoutine(nx0, false));
+                    yield break;
+                }
+                Fail("解码异常: " + (dec.Exception != null ? dec.Exception.GetBaseException().Message : "unknown"));
+                yield break;
+            }
+            if (dr.canceled || cancelDecode)
+            {
+                Debug.Log("[ST][Decode] canceled by user; pending=" + (pendingPath ?? "(none)"));
+                cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
+                string nx = pendingPath; pendingPath = null;
+                if (!string.IsNullOrEmpty(nx)) StartCoroutine(LoadRoutine(nx, false));
+                yield break;
+            }
+            if (!dr.ok)
+            {
+                Fail(dr.error);
+                yield break;
+            }
+            progress = 1f;
+            Debug.Log(string.Format("[ST][Decode] ok cacheHit={0} channels={1} totalSamples={2} ({3:F1}s) mode=pcm-stream dir={4}",
+                dr.fromCache, dr.pcmPaths.Length, dr.totalSamples, dr.totalSamples / 48000f, dr.dir));
+
+            // ---- wire up streamed voices (no full-file AudioClip in memory)
+            statusLine = "准备流式播放…";
+            List<ChannelInfo> channels = ChannelLayout.BuildChannels(info.layout, info.channels);
+            string[] pcmPaths = dr.pcmPaths;
+            lastPath = path;
+            if (SettingsStore.Current.forceAllChannels)
+            {
+                ChannelInfo[] ec; string[] ep;
+                AllChannelUpmix.Expand(channels, pcmPaths, dr.dir, out ec, out ep);
+                Debug.Log(string.Format("[ST][AllCh] forced full bed: {0}ch [{1}] -> {2}ch [{3}]",
+                    channels.Count, string.Join(" ", channels.ConvertAll(c => c.name).ToArray()),
+                    ec.Length, string.Join(" ", new List<ChannelInfo>(ec).ConvertAll(c => c.name).ToArray())));
+                channels = new List<ChannelInfo>(ec);
+                pcmPaths = ep;
+            }
+            engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
+            for (int i = 0; i < engine.voices.Count; i++)
+            {
+                RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
+            }
+            engine.fileName = Path.GetFileName(path);
+            engine.ApplyAllVolumes();
+            ui.RebuildRows();
+            if (cliRange > 0f)
+            {
+                engine.SetRangeScale(cliRange);
+            }
+            if (cliReverb >= 0f)
+            {
+                engine.SetReverbMix(cliReverb);
+            }
+            ui.Select(Mathf.Clamp(SettingsStore.Current.selectedChannel, 0, Mathf.Max(0, engine.voices.Count - 1)));
+            if (summonOnStart) ui.SummonPanel();
+            busy = false;
+            statusLine = "";
+            SettingsStore.Current.lastFile = path;
+            SettingsStore.MarkDirty();
+
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < channels.Count; i++)
+                sb.Append(i).Append("=").Append(channels[i].name).Append(' ');
+            Debug.Log(string.Format("[ST][Ready] layout={0} channels={1} [{2}] clipLength={3:F2}s samples={4} streaming=1 spatializer={5}",
+                info.layout, channels.Count, sb.ToString().Trim(), engine.duration, dr.totalSamples,
+                AudioSettings.GetSpatializerPluginName()));
+
+            // ---- video screen / lyric page
+            lyrics.SetTrack(path);
+            if (VideoSurface.IsVideoExtension(path))
+            {
+                statusLine = "打开视频…";
+                Debug.Log("[ST][Video] video file detected: " + Path.GetFileName(path));
+                if (!screen.video.Open(path))
+                    Debug.LogWarning("[ST][Video] Open() returned false -> placeholder stays");
+            }
+            else
+            {
+                screen.video.Clear();
+                string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+                if (ext == ".mkv" || ext == ".ts" || ext == ".m2ts")
+                {
+                    screen.SetPlaceholder("SPATIAL THEATER",
+                        "视频容器 " + ext + " 暂不由内置 VideoPlayer 支持 · 仅播放空间音频");
+                    Debug.LogWarning("[ST][Video] container not supported by Unity VideoPlayer: " + ext + " (audio-only)");
+                }
+                else
+                {
+                    screen.SetPlaceholder("SPATIAL THEATER", Path.GetFileName(path) + " · 纯音频，无视频画面");
+                }
+            }
+
+            if (resumeTime >= 0f)
+            {
+                float rt = Mathf.Min(resumeTime, Mathf.Max(0f, engine.duration - 0.2f));
+                engine.SeekTo(rt);
+                if (resumePlay) engine.Play();
+                Debug.Log(string.Format("[ST][AllCh] reload resumed at {0:F2}s play={1}", rt, resumePlay));
+                resumeTime = -1f;
+                resumePlay = false;
+            }
+            else if (autoPlay) engine.Play();
+            if (runSelfTest) StartCoroutine(SelfTestRoutine());
+            if (settingsTest) StartCoroutine(SettingsTestRoutine());
+            if (bassTest) StartCoroutine(BassTestRoutine());
+            if (!string.IsNullOrEmpty(pendingPath))
+            {
+                string nx = pendingPath; pendingPath = null;
+                Debug.Log("[ST][Decode] executing queued load: " + nx);
+                StartCoroutine(LoadRoutine(nx, false));
+            }
+        }
+
+        IEnumerator SelfTestRoutine()
+        {
+            yield return new WaitForSeconds(3f);
+            Debug.Log("[ST][SelfTest] begin: state=" + engine.state + " time=" + engine.CurrentTime.ToString("F2"));
+
+            ui.Select(0);
+            ui.ToggleMute(1);                 // mute FR (also selects FR)
+            yield return new WaitForSeconds(0.4f);
+            ui.Select(0);                     // back to FL
+            ui.AdjustSelected(-3);            // FL 0 dB -> -3 dB
+            yield return new WaitForSeconds(0.4f);
+
+            // reverb slider round-trip (UI -> engine -> SteamAudioSource -> settings)
+            float rev0 = engine.reverbMix;
+            ui.AdjustReverb(-0.15f);
+            yield return new WaitForSeconds(0.3f);
+            Debug.Log(string.Format("[ST][SelfTest] reverb={0:0.00} (was {1:0.00})", engine.reverbMix, rev0));
+            ui.AdjustReverb(0.15f);
+            yield return new WaitForSeconds(0.2f);
+
+            // speaker visuals toggle (visual only)
+            ui.ToggleSpeakerVisual();
+            yield return new WaitForSeconds(0.3f);
+            Debug.Log(string.Format("[ST][SelfTest] speakerVisible={0}", SettingsStore.Current.speakerVisible ? "ON" : "OFF"));
+            ui.ToggleSpeakerVisual();
+            yield return new WaitForSeconds(0.2f);
+
+            // tab summon / restore
+            ui.SummonPanel();
+            yield return new WaitForSeconds(0.3f);
+            Vector3 sp = ui.PanelPosition;
+            Debug.Log(string.Format("[ST][SelfTest] panel summoned={0} pos=({1:F2},{2:F2},{3:F2}) summon={4}",
+                ui.PanelSummoned, sp.x, sp.y, sp.z, ui.PanelSummoned));
+            ui.SummonPanel();
+            yield return new WaitForSeconds(0.2f);
+            Vector3 rp = ui.PanelPosition;
+            Debug.Log(string.Format("[ST][SelfTest] panel restored pos=({0:F2},{1:F2},{2:F2})", rp.x, rp.y, rp.z));
+
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < engine.voices.Count; i++)
+            {
+                var v = engine.voices[i];
+                sb.Append(v.info.name).Append(":db=").Append(v.db.ToString("F1"))
+                  .Append(",gain=").Append(AudioEngine.DbToGain(v.db).ToString("F3"))
+                  .Append(",muted=").Append(v.muted ? "1" : "0")
+                  .Append(",src=").Append(v.src.volume.ToString("F3")).Append("  ");
+            }
+            Debug.Log("[ST][SelfTest] after changes: " + sb.ToString());
+            engine.LogLevels("selftest-during-play");
+
+            engine.SeekRelative(5f);
+            yield return new WaitForSeconds(1.2f);
+            Debug.Log("[ST][SelfTest] after seek: time=" + engine.CurrentTime.ToString("F2") + " state=" + engine.state);
+            engine.Pause();
+            yield return new WaitForSeconds(0.5f);
+            Debug.Log("[ST][SelfTest] paused: time=" + engine.CurrentTime.ToString("F2"));
+            engine.Play();
+            yield return new WaitForSeconds(1.0f);
+            engine.Restart();
+            yield return new WaitForSeconds(1.0f);
+
+            ui.ToggleMute(1);                 // unmute FR
+            ui.AdjustSelected(3);             // FL back to 0 dB
+            ui.ToggleMasterMute();
+            yield return new WaitForSeconds(0.3f);
+            ui.ToggleMasterMute();
+            yield return new WaitForSeconds(0.3f);
+
+            // mode switch smoke test (desktop -> VR -> desktop)
+            if (switcher != null)
+            {
+                switcher.Toggle();
+                yield return new WaitForSeconds(0.4f);
+                switcher.Toggle();
+                yield return new WaitForSeconds(0.4f);
+            }
+
+            // file browser smoke test
+            if (ui != null)
+            {
+                ui.ShowBrowser(true);
+                yield return new WaitForSeconds(0.3f);
+                Debug.Log("[ST][SelfTest] browser open=" + ui.BrowserOpen);
+                ui.ShowBrowser(false);
+                yield return new WaitForSeconds(0.3f);
+                Debug.Log("[ST][SelfTest] browser open=" + ui.BrowserOpen);
+            }
+
+            Debug.Log("[ST][SelfTest] end: state=" + engine.state + " time=" + engine.CurrentTime.ToString("F2"));
+        }
+
+        /// <summary>-stsettest: change a bunch of settings and persist them, to verify restore on next launch.</summary>
+        IEnumerator SettingsTestRoutine()
+        {
+            yield return new WaitForSeconds(2.5f);
+            Debug.Log("[ST][SettingsTest] begin :: " + SettingsStore.Describe(SettingsStore.Current));
+            engine.SetChannelDb(0, 3f);
+            engine.SetChannelDb(2, -4.5f);
+            engine.SetChannelMuted(1, true);
+            engine.SetChannelDelayMs(2, 2.5f);
+            engine.SetMasterDb(-10f);
+            engine.SetBass(true);
+            engine.SetCrossover(100f);
+            engine.SetReverbMix(0.8f);
+            ui.NudgePanel(new Vector3(-0.15f, 0.08f, 0f));
+            ui.SetSpeakerVisible(false);
+            SettingsStore.Save(true);
+            Debug.Log("[ST][SettingsTest] saved :: " + SettingsStore.Describe(SettingsStore.Current));
+            yield return new WaitForSeconds(0.5f);
+            engine.LogLevels("settings-test");
+            Debug.Log("[ST][SettingsTest] end");
+        }
+
+        /// <summary>-stbasstest: compare LFE RMS with bass management OFF / ON (needs a low-frequency test file).</summary>
+        IEnumerator BassTestRoutine()
+        {
+            yield return new WaitForSeconds(3f);
+            int lfe = -1;
+            for (int i = 0; i < engine.voices.Count; i++) if (engine.voices[i].info.isLfe) lfe = i;
+            engine.SetBass(false);
+            yield return new WaitForSeconds(1.8f);
+            Debug.Log(string.Format("[ST][BassTest] bass=OFF  LFE={0:0.0}dB rms={1:0.0000}",
+                lfe >= 0 ? engine.ChannelLevelDb(lfe) : -99f, lfe >= 0 ? engine.ChannelRms(lfe) : 0f));
+            engine.SetBass(true);
+            yield return new WaitForSeconds(2.4f);
+            Debug.Log(string.Format("[ST][BassTest] bass=ON 80Hz LFE={0:0.0}dB rms={1:0.0000}",
+                lfe >= 0 ? engine.ChannelLevelDb(lfe) : -99f, lfe >= 0 ? engine.ChannelRms(lfe) : 0f));
+            engine.LogLevels("bass=ON 80Hz");
+            engine.LogBassStats("bass=ON 80Hz");
+            engine.SetCrossover(120f);
+            yield return new WaitForSeconds(2.2f);
+            Debug.Log(string.Format("[ST][BassTest] bass=ON 120Hz LFE={0:0.0}dB rms={1:0.0000}",
+                lfe >= 0 ? engine.ChannelLevelDb(lfe) : -99f, lfe >= 0 ? engine.ChannelRms(lfe) : 0f));
+            engine.LogBassStats("bass=ON 120Hz");
+            engine.SetCrossover(60f);
+            yield return new WaitForSeconds(2.2f);
+            Debug.Log(string.Format("[ST][BassTest] bass=ON 60Hz LFE={0:0.0}dB rms={1:0.0000}",
+                lfe >= 0 ? engine.ChannelLevelDb(lfe) : -99f, lfe >= 0 ? engine.ChannelRms(lfe) : 0f));
+            engine.LogBassStats("bass=ON 60Hz");
+            engine.SetBass(false);
+            yield return new WaitForSeconds(2.2f);
+            Debug.Log(string.Format("[ST][BassTest] bass=OFF again LFE={0:0.0}dB rms={1:0.0000}",
+                lfe >= 0 ? engine.ChannelLevelDb(lfe) : -99f, lfe >= 0 ? engine.ChannelRms(lfe) : 0f));
+            yield return new WaitForSeconds(0.5f);
+            Debug.Log("[ST][BassTest] end");
+        }
+
+        void Update()
+        {
+            SettingsStore.Tick();
+            if (screen == null || screen.video == null || engine == null) return;
+            VideoSurface v = screen.video;
+            syncCooldown -= Time.unscaledDeltaTime;
+
+            if (engine.state == AudioEngine.State.Playing && v.Opened && v.IsPrepared)
+            {
+                double at = engine.CurrentTime;
+                if (!v.IsPlaying && !v.Ended)
+                {
+                    // (re)start or resume: jump to the audio position first
+                    v.Seek(at);
+                    v.Play();
+                    syncCooldown = 1.5f;
+                    Debug.Log(string.Format("[ST][Sync] video start aligned to audio={0:F2}s", at));
+                }
+                else if (v.IsPlaying && syncCooldown <= 0f)
+                {
+                    double d = v.Time - at;
+                    if (Mathf.Abs((float)d) > 0.15f)
+                    {
+                        Debug.Log(string.Format("[ST][Sync] drift audio={0:F2}s video={1:F2}s diff={2:F2}s -> seek video",
+                            at, v.Time, d));
+                        v.Seek(at);
+                        syncCooldown = 1.0f;
+                    }
+                }
+
+                syncLogTimer += Time.unscaledDeltaTime;
+                if (syncLogTimer >= 2f)
+                {
+                    syncLogTimer = 0f;
+                    Debug.Log(string.Format("[ST][Sync] audio={0:F2}s video={1:F2}s diff={2:F2}s",
+                        at, v.Time, v.Time - at));
+                }
+            }
+            else if (engine.state == AudioEngine.State.Paused && v.Opened && v.IsPrepared)
+            {
+                if (v.IsPlaying) v.Pause();
+            }
+        }
+
+        void OnApplicationQuit()
+        {
+            SettingsData st = SettingsStore.Current;
+            st.mode = ModeSwitcher.IsVR ? "vr" : "desktop";
+            if (Screen.fullScreenMode == FullScreenMode.Windowed || Screen.fullScreenMode == FullScreenMode.MaximizedWindow)
+            {
+                st.screenMode = "window";
+                st.windowWidth = Screen.width;
+                st.windowHeight = Screen.height;
+            }
+            else
+            {
+                st.screenMode = "full";
+            }
+            SettingsStore.Save(true);
+            Debug.Log("[ST] OnApplicationQuit");
+        }
+    }
+}

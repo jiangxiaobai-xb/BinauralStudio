@@ -1,0 +1,120 @@
+Mono path[0] = 'D:/Projects/SpatialTheater/Build/SpatialTheater_Data/Managed'
+Mono config path = 'D:/Projects/SpatialTheater/Build/MonoBleedingEdge/etc'
+[Physics::Module] Initialized MultithreadedJobDispatcher with 11 workers.
+Initialize engine version: 2022.3.22f1c1 (c3cbd310e76e)
+[Subsystems] Discovering subsystems at path D:/Projects/SpatialTheater/Build/SpatialTheater_Data/UnitySubsystems
+[Subsystems] No descriptors matched for  examples in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json.
+[Subsystems] 1 'inputs' descriptors matched in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json
+[Subsystems] 1 'displays' descriptors matched in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json
+[Subsystems] No descriptors matched for  meshings in UnitySubsystems/UnityOpenXR/UnitySubsystemsManifest.json.
+GfxDevice: creating device client; threaded=1; jobified=1
+[XR] [14340] [11:55:08.553][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:08.553][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:08.553][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:08.553][Info   ] Available Layers: (0)
+[XR] [14340] [11:55:08.553][Error  ] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE
+Direct3D:
+    Version:  Direct3D 11.0 [level 11.1]
+    Renderer: NVIDIA GeForce RTX 3050 Laptop GPU (ID=0x25a2)
+    Vendor:   NVIDIA
+    VRAM:     3962 MB
+    Driver:   32.0.16.1091
+Begin MonoManager ReloadAssembly
+- Loaded All Assemblies, in  0.114 seconds
+- Finished resetting the current domain, in  0.002 seconds
+XRGeneral Settings awakening...
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Display
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Input
+[Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Display
+[XR] [14340] [11:55:09.023][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[Subsystems] Loading plugin UnityOpenXR for subsystem OpenXR Display...
+[XR] [14340] [11:55:09.026][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:09.026][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:09.026][Error  ] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE
+[XR] [14340] [11:55:09.026][Info   ] Available Layers: (0)
+[XR] [14340] [11:55:09.026][Error  ] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE
+[Subsystems] Failed to initialize subsystem OpenXR Display [error: 1]
+[XR] [14340] [11:55:09.030][Error  ] xrPollEvent: XR_ERROR_FUNCTION_UNSUPPORTED
+[XR] [14340] [11:55:09.031][Info   ] 
+
+==== Start Unity OpenXR Diagnostic Report ====
+
+
+[XR] [14340] [11:55:09.031][Info   ] ==== Report Reason: System Shutdown ====
+
+
+[XR] [14340] [11:55:09.031][Info   ] ==== OpenXR Init Info ====
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] Stage 1 Missing Entry Points: (1)
+[XR] [14340] [11:55:09.031][Info   ]   xrInitializeLoaderKHR
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] ==== OpenXR Provider Info ====
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] Spec Version: 1.0.27
+[XR] [14340] [11:55:09.031][Info   ] Provider Version: 1.8.2
+[XR] [14340] [11:55:09.031][Info   ] App: SpatialTheater #3118937138
+[XR] [14340] [11:55:09.031][Info   ] Engine: 2022.3.22f1c1 #0
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] ==== OpenXR Runtime Info ====
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] Features requested to be enabled: (6)
+[XR] [14340] [11:55:09.031][Info   ]   HTC Vive Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ]   Khronos Simple Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ]   Meta Quest Touch Pro Controller Profile: Version=0.0.1, Company="Unity", Extensions="XR_FB_touch_controller_pro"
+[XR] [14340] [11:55:09.031][Info   ]   Microsoft Motion Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ]   Oculus Touch Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ]   Valve Index Controller Profile: Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] Requested feature extensions not supported by runtime: (1)
+[XR] [14340] [11:55:09.031][Info   ]   XR_FB_touch_controller_pro: Feature="Meta Quest Touch Pro Controller Profile": Version=0.0.1, Company="Unity"
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] Available Layers: (0)
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] ==== Last 20 non-XR_SUCCESS returns ====
+[XR] [14340] [11:55:09.031][Info   ] [FAILURE] xrEnumerateInstanceExtensionProperties: XR_ERROR_RUNTIME_UNAVAILABLE (4x)
+[XR] [14340] [11:55:09.031][Info   ] [FAILURE] xrCreateInstance: XR_ERROR_RUNTIME_UNAVAILABLE (1x)
+[XR] [14340] [11:55:09.031][Info   ] [FAILURE] xrPollEvent: XR_ERROR_FUNCTION_UNSUPPORTED (1x)
+[XR] [14340] [11:55:09.031][Info   ] 
+[XR] [14340] [11:55:09.031][Info   ] ==== Last 20 Events ====
+[XR] [14340] [11:55:09.031][Info   ] 
+
+==== End Unity OpenXR Diagnostic Report ====
+
+
+<RI> Initializing input.
+New input system (experimental) initialized
+Using Windows.Gaming.Input
+<RI> Input initialized.
+<RI> Initialized touch support.
+UnloadTime: 1.142200 ms
+Loaded HRTF: default.
+[ST] Awake: SpatialTheater starting
+The referenced script on this Behaviour (Game Object '<null>') is missing!
+[ST][Video] Init renderTexture=3840x2160 (com.audioOutputMode=None)
+[ST][Screen] Built screen 5.6x3.15m at z=2.84
+[ST][Mode] mode=Desktop hmdActive=False
+[ST][Demo] initial pose x=1.70 z=-1.30 yaw=17.0 pitch=0.0
+[ST] Awake done: spatializer=Steam Audio Spatializer outputRate=48000 hmd=False
+[ST] Command-line file: D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_video_5.1.mp4
+[ST] ==== LoadFile: D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_video_5.1.mp4
+[ST][Probe] file=test_video_5.1.mp4 codec=aac channels=6 layoutRaw='5.1' layout='5.1' rate=48000 duration=10.00s supported=True
+[ST][Decode] ok cacheHit=True channels=6 dir=C:\Users\z1817\AppData\Local\Temp\SpatialTheater\a294dc4a440be35e
+[ST][Ready] layout=5.1 channels=6 [0=FL 1=FR 2=FC 3=LFE 4=BL 5=BR] clipLength=10.01s spatializer=Steam Audio Spatializer
+[ST][Video] video file detected: test_video_5.1.mp4
+[ST][Video] Open -> D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_video_5.1.mp4 (prepare requested)
+[ST][Audio] PlayScheduled reason=play dsp=3.4000 lead=0.20s channels=6 offset=0.000s
+Unexpected timestamp values detected. This can occur in H.264 videos not encoded with the baseline profile. Timestamps will be skewed to correct the playback for D:/Projects/SpatialTheater/Build/SpatialTheater_Data/StreamingAssets/Audio/test_video_5.1.mp4
+Color primaries 0 is unknown or unsupported by WindowsMediaFoundation. Falling back to default may result in color shift. D:/Projects/SpatialTheater/Build/SpatialTheater_Data/StreamingAssets/Audio/test_video_5.1.mp4
+[ST][Video] Prepared 1280x720 fps=30.00 length=10.00s url=D:\Projects\SpatialTheater\Build\SpatialTheater_Data\StreamingAssets\Audio\test_video_5.1.mp4
+[ST][Video] Seek -> 0.00s
+[ST][Video] Play() at t=0.00
+[ST][Sync] video start aligned to audio=0.00s
+[ST][Video] Started playing t=0.00 renderTexture=3840x2160
+[ST][Video] Seek completed t=0.00
+[ST][Sync] audio=1.95s video=1.97s diff=0.01s
+[ST][Sync] audio=3.96s video=4.00s diff=0.04s
+[ST][Sync] audio=5.97s video=6.00s diff=0.03s
+[ST][Sync] audio=7.97s video=8.00s diff=0.03s
+[ST][Video] Reached end at t=9.97
+[ST][Sync] audio=9.98s video=9.97s diff=-0.01s
+[ST][Audio] Playback finished
