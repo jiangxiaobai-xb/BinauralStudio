@@ -458,6 +458,30 @@ namespace SpatialTheater
             PlayQueueAt(n);
         }
 
+        public void PlayAt(int idx) { PlayQueueAt(idx); }
+
+        public void RemoveQueueAt(int idx)
+        {
+            if (playlist == null || idx < 0 || idx >= playlist.Count) return;
+            playlist.RemoveAt(idx);
+            if (idx < playlistIndex) playlistIndex--;
+            if (playlistIndex >= playlist.Count) playlistIndex = Mathf.Max(-1, playlist.Count - 1);
+            PersistQueue();
+            Debug.Log("[ST][Queue] removed " + (idx + 1) + " left=" + playlist.Count);
+        }
+
+        public void MoveQueueItem(int idx, int dir)
+        {
+            if (playlist == null) return;
+            int j = idx + dir;
+            if (idx < 0 || idx >= playlist.Count || j < 0 || j >= playlist.Count) return;
+            string a = playlist[idx];
+            playlist[idx] = playlist[j]; playlist[j] = a;
+            if (playlistIndex == idx) playlistIndex = j;
+            else if (playlistIndex == j) playlistIndex = idx;
+            PersistQueue();
+        }
+
         public void PrevTrack()
         {
             if (playlist == null || playlist.Count == 0) return;

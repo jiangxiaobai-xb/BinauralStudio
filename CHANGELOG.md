@@ -1,5 +1,11 @@
 # Changelog
 
+## v37.1 — Queue editor, spectrum, media keys, panel hide
+- Queue editor panel (队列): browse 10 per page, click to play, move up/down, remove.
+- 16-bar spectrum strip in the transport panel.
+- Windows media keys: play/pause, next, previous, stop.
+- `H` hides/shows all panels.
+
 ## v37 — Continuous playback & transport panel
 - Playlist queue: opening a file builds the queue from its folder (sorted), or import an `.m3u/.m3u8`; queue + index + play mode + last position persist across restarts.
 - Continuous playback: auto-advance at end of file; play modes 顺序 / 列表循环 / 单曲循环 / 随机.

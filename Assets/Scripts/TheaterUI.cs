@@ -5,6 +5,7 @@ using System.Threading;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using System.Runtime.InteropServices;
 
 namespace SpatialTheater
 {
@@ -74,7 +75,18 @@ namespace SpatialTheater
         UiSlider crossBar;
         Text crossHzText, crossGearText;
         Image[] crossTicks;
+        Canvas queueCanvas;
+        readonly Text[] queueTexts = new Text[10];
+        readonly Image[] queueRowBgs = new Image[10];
+        Text queuePageText;
+        int queuePage = 0;
+        bool queueDirty = true;
         Canvas transportCanvas;
+        readonly RectTransform[] specBars = new RectTransform[16];
+        readonly float[] specBuf = new float[128];
+        bool panelsHidden = false;
+        bool mkPlay, mkNext, mkPrev, mkStop;
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
         Text trTrackText, trTimeText, playBtnText, loopBtnText, abBtnText, sleepBtnText;
         float transRefreshTimer = 0f;
         Canvas eqCanvas;
@@ -162,6 +174,7 @@ namespace SpatialTheater
             BuildCrossoverPanel();
             BuildEqPanel();
             BuildTransportPanel();
+            BuildQueuePanel();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
             RefreshAll();
@@ -401,7 +414,7 @@ namespace SpatialTheater
         /// <summary>v37: standalone transport panel (prev / play-pause / stop / next / loop / A-B / sleep).</summary>
         void BuildTransportPanel()
         {
-            const float W = 760f, H = 132f;
+            const float W = 860f, H = 182f;
             transportCanvas = UiKit.WorldCanvas("TransportCanvas",
                 new Vector3(2.38f, 0.30f, 1.85f), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
             var root = (RectTransform)transportCanvas.transform;
@@ -423,7 +436,107 @@ namespace SpatialTheater
             var bAB = UiKit.Button(root, "AB", "A-B", 13, bx, 70, 76, 40, OnABClicked);
             abBtnText = bAB.transform.Find("Label").GetComponent<Text>(); bx += 86f;
             var bSleep = UiKit.Button(root, "Sleep", "定时", 13, bx, 70, 84, 40, OnSleepClicked);
-            sleepBtnText = bSleep.transform.Find("Label").GetComponent<Text>();
+            sleepBtnText = bSleep.transform.Find("Label").GetComponent<Text>(); bx += 94f;
+            UiKit.Button(root, "Queue", "队列", 13, bx, 70, 72, 40, OnQueueClicked);
+
+            // 16-bar spectrum (bottom strip)
+            float sw = 724f / 16f - 3f;
+            for (int i = 0; i < 16; i++)
+            {
+                var go = new GameObject("Spec" + i, typeof(RectTransform));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(root, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0f, 1f);
+                rt.sizeDelta = new Vector2(sw, 2f);
+                rt.anchoredPosition = new Vector2(18f + i * (sw + 3f), -168f);
+                var im = go.AddComponent<Image>();
+                im.color = new Color(1f, 1f, 1f, 0.55f);
+                im.raycastTarget = false;
+                specBars[i] = rt;
+            }
+        }
+
+        // ---- v37b: queue editor panel
+        void BuildQueuePanel()
+        {
+            const float W = 560f, H = 430f;
+            queueCanvas = UiKit.WorldCanvas("QueueCanvas", new Vector3(0.05f, 1.30f, 1.85f),
+                Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)queueCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            UiKit.Label(root, "Title", "播放队列  QUEUE", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(root, "QClose", "关闭", 12, W - 84, 2, 68, 28, OnQueueClicked);
+
+            const float rowH = 34f, top = 36f;
+            for (int i = 0; i < 10; i++)
+            {
+                int idx = i;
+                float y = top + i * (rowH + 3f);
+                var rowImg = UiKit.Rounded(root, "QRow" + i, 12, y, W - 24, rowH, 8, new Color(1f, 1f, 1f, 0.05f));
+                queueRowBgs[i] = rowImg.GetComponent<Image>();
+                var rb = rowImg.gameObject.AddComponent<Button>();
+                rb.transition = Selectable.Transition.None;
+                rb.onClick.AddListener(delegate { OnQueueRowClicked(idx); });
+                queueTexts[i] = UiKit.Label(rowImg.transform, "T", "", 13, 10, 0, 360, rowH, UiKit.TextMain, TextAnchor.MiddleLeft);
+                UiKit.Button(rowImg.transform, "Up", "▲", 11, 392, 3, 36, rowH - 6, delegate { MoveQueue(idx, -1); });
+                UiKit.Button(rowImg.transform, "Dn", "▼", 11, 432, 3, 36, rowH - 6, delegate { MoveQueue(idx, 1); });
+                UiKit.Button(rowImg.transform, "Rm", "✕", 11, 472, 3, 36, rowH - 6, delegate { RemoveQueue(idx); });
+            }
+            queuePageText = UiKit.Label(root, "QPage", "1 / 1", 12, 16, H - 42, 200, 26, UiKit.TextDim);
+            UiKit.Button(root, "QPrev", "上一页", 12, 360, H - 46, 84, 30, delegate { if (queuePage > 0) { queuePage--; queueDirty = true; } });
+            UiKit.Button(root, "QNext", "下一页", 12, 454, H - 46, 84, 30, delegate { queuePage++; queueDirty = true; });
+        }
+
+        void OnQueueRowClicked(int i)
+        {
+            if (controller == null) { return; }
+            int idx = queuePage * 10 + i;
+            if (idx < controller.playlist.Count) controller.PlayAt(idx);
+        }
+        void MoveQueue(int i, int d)
+        {
+            if (controller == null) return;
+            int idx = queuePage * 10 + i;
+            if (idx < controller.playlist.Count) { controller.MoveQueueItem(idx, d); queueDirty = true; }
+        }
+        void RemoveQueue(int i)
+        {
+            if (controller == null) return;
+            int idx = queuePage * 10 + i;
+            if (idx < controller.playlist.Count) { controller.RemoveQueueAt(idx); queueDirty = true; }
+        }
+        void OnQueueClicked()
+        {
+            if (queueCanvas == null) return;
+            bool on = !queueCanvas.gameObject.activeSelf;
+            queueCanvas.gameObject.SetActive(on);
+            if (on) queueDirty = true;
+        }
+        void RefreshQueue()
+        {
+            if (controller == null || queueCanvas == null) return;
+            int total = controller.playlist != null ? controller.playlist.Count : 0;
+            int pages = Mathf.Max(1, Mathf.CeilToInt(total / 10f));
+            queuePage = Mathf.Clamp(queuePage, 0, pages - 1);
+            queuePageText.text = (queuePage + 1) + " / " + pages + "  (" + total + ")";
+            for (int i = 0; i < 10; i++)
+            {
+                int idx = queuePage * 10 + i;
+                bool on = idx < total;
+                queueRowBgs[i].gameObject.SetActive(on);
+                if (!on) continue;
+                string name = Path.GetFileName(controller.playlist[idx]);
+                queueTexts[i].text = (idx == controller.playlistIndex ? "▶ " : "") + (idx + 1) + ". " + name;
+                queueTexts[i].color = idx == controller.playlistIndex ? Color.white : UiKit.TextMain;
+            }
+            queueDirty = false;
+        }
+
+        void OnQueueRowClick(int idx)
+        {
+            if (controller != null) controller.PlayAt(idx);
         }
 
         static string FmtTime(float sec)
@@ -447,6 +560,47 @@ namespace SpatialTheater
                 loopBtnText.text = TheaterBootstrap.PlayModeName(controller.playMode);
                 abBtnText.text = controller.abState == 0 ? "A-B" : (controller.abState == 1 ? "设B点" : "A-B✓");
                 sleepBtnText.text = controller.SleepLabel;
+            }
+        }
+
+        void TogglePanels()
+        {
+            panelsHidden = !panelsHidden;
+            if (mixerCanvas != null) mixerCanvas.gameObject.SetActive(!panelsHidden);
+            if (crossCanvas != null) crossCanvas.gameObject.SetActive(!panelsHidden);
+            if (eqCanvas != null) eqCanvas.gameObject.SetActive(!panelsHidden);
+            if (transportCanvas != null) transportCanvas.gameObject.SetActive(!panelsHidden);
+            if (panelsHidden && queueCanvas != null) queueCanvas.gameObject.SetActive(false);
+            Debug.Log("[ST][UI] panels hidden=" + panelsHidden);
+        }
+
+        void PollMediaKeys()
+        {
+            bool pp = GetAsyncKeyState(0xB3) < 0;
+            bool nx = GetAsyncKeyState(0xB0) < 0;
+            bool pv = GetAsyncKeyState(0xB1) < 0;
+            bool st = GetAsyncKeyState(0xB2) < 0;
+            if (pp && !mkPlay && engine != null) engine.TogglePlay();
+            if (nx && !mkNext && controller != null) controller.NextTrack(false);
+            if (pv && !mkPrev && controller != null) controller.PrevTrack();
+            if (st && !mkStop && controller != null) controller.StopPlayback();
+            mkPlay = pp; mkNext = nx; mkPrev = pv; mkStop = st;
+        }
+
+        void RefreshSpectrum()
+        {
+            if (specBars[0] == null) return;
+            AudioListener.GetSpectrumData(specBuf, 0, FFTWindow.Blackman);
+            for (int i = 0; i < 16; i++)
+            {
+                float sum = 0f;
+                int a = Mathf.Min(127, 1 + i * 6), b = Mathf.Min(128, a + 6);
+                for (int k = a; k < b; k++) sum += specBuf[k];
+                float amp = sum / Mathf.Max(1, b - a);
+                float h = Mathf.Clamp(2f + Mathf.Sqrt(amp) * 140f, 2f, 30f);
+                Vector2 sz = specBars[i].sizeDelta;
+                sz.y = h;
+                specBars[i].sizeDelta = sz;
             }
         }
 
@@ -1790,6 +1944,8 @@ namespace SpatialTheater
                 if (Input.GetKeyDown(KeyCode.L)) ToggleLyrics();
                 if (Input.GetKeyDown(KeyCode.Escape) && controller != null && controller.busy) controller.CancelLoad();
                 if (Input.GetKeyDown(KeyCode.M)) ToggleMasterMute();
+                if (Input.GetKeyDown(KeyCode.H)) TogglePanels();
+                PollMediaKeys();
                 for (int k = 1; k <= 8; k++)
                 {
                     if (Input.GetKeyDown(KeyCode.Alpha0 + k)) ToggleMute(k - 1);
@@ -1797,7 +1953,8 @@ namespace SpatialTheater
             }
 
             transRefreshTimer += Time.unscaledDeltaTime;
-            if (transRefreshTimer >= 0.1f) { transRefreshTimer = 0f; RefreshTransport(); }
+            if (transRefreshTimer >= 0.1f) { transRefreshTimer = 0f; RefreshTransport(); RefreshSpectrum(); if (queueCanvas != null && queueCanvas.gameObject.activeSelf) { queueDirty = true; } }
+            if (queueDirty && queueCanvas != null && queueCanvas.gameObject.activeSelf) RefreshQueue();
 
             // header
             for (int i = 0; i < rows.Count; i++) RefreshRow(i);
