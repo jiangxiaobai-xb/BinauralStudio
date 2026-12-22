@@ -1,5 +1,8 @@
 # Changelog
 
+## v38 — Queue editor, spectrum, presets, drop, subtitles, loudness & tidy layout
+- v37.1–v37.7 cumulative: queue editor panel, 16-bar spectrum, media keys, H hide panels; tuning presets (3) & camera presets (3); drag-and-drop media/m3u; sidecar .srt subtitles; metadata tags; 7.1 pink-noise channel test; loudness normalization (-18 dBFS target, ±12 dB); follow-camera speaker billboard fix; all panels arranged right-side matching reference layout (settings v8 migration).
+
 ## v37.5 — Fix speaker billboard with follow-camera on
 - `AudioEngine.BuildVoices` set `Instance` before `ClearVoices()`, which immediately nulled it; speakers never saw follow-camera state. Moved assignment after `ClearVoices()`.
 
