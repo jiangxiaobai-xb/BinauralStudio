@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 7;
+        public int version = 8;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -45,10 +45,10 @@ namespace SpatialTheater
         public float panelPosY = 1.05f;
         public float panelPosZ = 1.85f;
         public float crossPosX = 2.45f;        // independent crossover panel (12-detent)
-        public float crossPosY = 1.11f;
+        public float crossPosY = 1.15f;
         public float crossPosZ = 1.85f;
         public float eqPosX = 2.45f;           // independent 5-band EQ panel
-        public float eqPosY = 1.52f;
+        public float eqPosY = 1.55f;
         public float eqPosZ = 1.85f;
         public float rangeScale = 1f;         // "distance feel" / space range 0.4..1.6 x
         public bool forceAllChannels = false; // expand any layout to the full 7.1 (or 7.1.4) bed
@@ -77,9 +77,9 @@ namespace SpatialTheater
         public float lastPosition = 0f;            // resume position (s)
         public bool loudnessNormalize = true;   // v37.3: replay-gain style loudness normalization
         public float sleepMinutes = 0f;            // sleep timer selection (0 = off), persisted as preference
-        public float transPosX = 2.45f, transPosY = 0.77f, transPosZ = 1.85f;
-        public float queuePosX = 3.75f, queuePosY = 1.25f, queuePosZ = 1.85f;
-        public float presetPosX = 2.45f, presetPosY = 0.49f, presetPosZ = 1.85f;
+        public float transPosX = 3.55f, transPosY = 1.55f, transPosZ = 1.85f;
+        public float queuePosX = 3.55f, queuePosY = 1.10f, queuePosZ = 1.85f;
+        public float presetPosX = 2.45f, presetPosY = 0.80f, presetPosZ = 1.85f;
         public TunePreset[] tunePresets = new TunePreset[3];
         public CameraPreset[] camPresets = new CameraPreset[3];
     }
@@ -156,14 +156,14 @@ namespace SpatialTheater
             }
             if (d.outputMode != "5.1" && d.outputMode != "7.1") d.outputMode = "binaural";
             if (d.version < 6) { d.lastPosition = 0f; }
-            if (d.version < 7)
+            if (d.version < 8)
             {
                 d.panelPosX = 1.15f; d.panelPosY = 1.05f; d.panelPosZ = 1.85f;
-                d.eqPosX = 2.45f; d.eqPosY = 1.52f; d.eqPosZ = 1.85f;
-                d.crossPosX = 2.45f; d.crossPosY = 1.11f; d.crossPosZ = 1.85f;
-                d.transPosX = 2.45f; d.transPosY = 0.77f; d.transPosZ = 1.85f;
-                d.presetPosX = 2.45f; d.presetPosY = 0.49f; d.presetPosZ = 1.85f;
-                d.queuePosX = 3.75f; d.queuePosY = 1.25f; d.queuePosZ = 1.85f;
+                d.eqPosX = 2.45f; d.eqPosY = 1.55f; d.eqPosZ = 1.85f;
+                d.crossPosX = 2.45f; d.crossPosY = 1.15f; d.crossPosZ = 1.85f;
+                d.transPosX = 3.55f; d.transPosY = 1.55f; d.transPosZ = 1.85f;
+                d.presetPosX = 2.45f; d.presetPosY = 0.80f; d.presetPosZ = 1.85f;
+                d.queuePosX = 3.55f; d.queuePosY = 1.10f; d.queuePosZ = 1.85f;
             }
             if (d.playlist == null) d.playlist = new string[0];
             d.playMode = Mathf.Clamp(d.playMode, 0, 3);
@@ -181,7 +181,7 @@ namespace SpatialTheater
                 for (int i = 0; i < 3; i++) if (cp[i] == null) cp[i] = new CameraPreset();
                 d.camPresets = cp;
             }
-            d.version = 7;
+            d.version = 8;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
