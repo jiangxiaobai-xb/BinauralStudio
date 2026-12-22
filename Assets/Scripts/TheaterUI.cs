@@ -75,6 +75,7 @@ namespace SpatialTheater
         UiSlider crossBar;
         Text crossHzText, crossGearText;
         Image[] crossTicks;
+        Canvas presetCanvas;
         Canvas queueCanvas;
         readonly Text[] queueTexts = new Text[10];
         readonly Image[] queueRowBgs = new Image[10];
@@ -175,6 +176,7 @@ namespace SpatialTheater
             BuildEqPanel();
             BuildTransportPanel();
             BuildQueuePanel();
+            BuildPresetPanel();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
             RefreshAll();
@@ -414,7 +416,7 @@ namespace SpatialTheater
         /// <summary>v37: standalone transport panel (prev / play-pause / stop / next / loop / A-B / sleep).</summary>
         void BuildTransportPanel()
         {
-            const float W = 860f, H = 182f;
+            const float W = 930f, H = 182f;
             transportCanvas = UiKit.WorldCanvas("TransportCanvas",
                 new Vector3(2.38f, 0.30f, 1.85f), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
             var root = (RectTransform)transportCanvas.transform;
@@ -437,7 +439,8 @@ namespace SpatialTheater
             abBtnText = bAB.transform.Find("Label").GetComponent<Text>(); bx += 86f;
             var bSleep = UiKit.Button(root, "Sleep", "定时", 13, bx, 70, 84, 40, OnSleepClicked);
             sleepBtnText = bSleep.transform.Find("Label").GetComponent<Text>(); bx += 94f;
-            UiKit.Button(root, "Queue", "队列", 13, bx, 70, 72, 40, OnQueueClicked);
+            UiKit.Button(root, "Queue", "队列", 13, bx, 70, 72, 40, OnQueueClicked); bx += 82f;
+            UiKit.Button(root, "Presets", "预设", 13, bx, 70, 64, 40, OnPresetClicked);
 
             // 16-bar spectrum (bottom strip)
             float sw = 724f / 16f - 3f;
@@ -455,6 +458,35 @@ namespace SpatialTheater
                 im.raycastTarget = false;
                 specBars[i] = rt;
             }
+        }
+
+        void BuildPresetPanel()
+        {
+            const float W = 560f, H = 176f;
+            presetCanvas = UiKit.WorldCanvas("PresetCanvas", new Vector3(0.05f, 0.72f, 1.85f),
+                Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)presetCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            UiKit.Label(root, "Title", "预设  PRESETS", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(root, "PClose", "关闭", 12, W - 84, 2, 68, 28, OnPresetClicked);
+            UiKit.Label(root, "TL", "调音", 13, 16, 40, 60, 30, UiKit.TextDim);
+            UiKit.Label(root, "CL", "观影位", 13, 16, 96, 60, 30, UiKit.TextDim);
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                float x = 88f + i * 150f;
+                UiKit.Button(root, "TLoad" + i, "调音 " + (i + 1), 12, x, 40, 84, 34, delegate { if (controller != null) { controller.LoadTunePreset(k); RefreshAll(); } });
+                UiKit.Button(root, "TSave" + i, "存 " + (i + 1), 12, x + 88f, 40, 48, 34, delegate { if (controller != null) controller.SaveTunePreset(k); });
+                UiKit.Button(root, "CLoad" + i, "观影位 " + (i + 1), 12, x, 96, 84, 34, delegate { if (controller != null) controller.LoadCamPreset(k); });
+                UiKit.Button(root, "CSave" + i, "存 " + (i + 1), 12, x + 88f, 96, 48, 34, delegate { if (controller != null) controller.SaveCamPreset(k); });
+            }
+        }
+
+        void OnPresetClicked()
+        {
+            if (presetCanvas == null) return;
+            presetCanvas.gameObject.SetActive(!presetCanvas.gameObject.activeSelf);
         }
 
         // ---- v37b: queue editor panel
@@ -571,6 +603,7 @@ namespace SpatialTheater
             if (eqCanvas != null) eqCanvas.gameObject.SetActive(!panelsHidden);
             if (transportCanvas != null) transportCanvas.gameObject.SetActive(!panelsHidden);
             if (panelsHidden && queueCanvas != null) queueCanvas.gameObject.SetActive(false);
+            if (panelsHidden && presetCanvas != null) presetCanvas.gameObject.SetActive(false);
             Debug.Log("[ST][UI] panels hidden=" + panelsHidden);
         }
 

@@ -10,6 +10,26 @@ namespace SpatialTheater
     /// (= %USERPROFILE%\AppData\LocalLow\SpatialTheater\SpatialTheater\settings.json).
     /// </summary>
     [Serializable]
+    public class TunePreset
+    {
+        public bool used;
+        public float masterDb = -6f;
+        public bool bassManagement;
+        public float bassCrossover = 80f;
+        public float[] eqGainsDb = new float[12];
+        public float[] channelDb = new float[0];
+        public bool[] channelMute = new bool[0];
+        public float[] channelDelayMs = new float[0];
+    }
+
+    [Serializable]
+    public class CameraPreset
+    {
+        public bool used;
+        public float x, y, z, yaw, pitch;
+    }
+
+    [Serializable]
     public class SettingsData
     {
         public int version = 6;
@@ -56,6 +76,8 @@ namespace SpatialTheater
         public int playMode = 0;                   // 0 sequential, 1 repeat all, 2 repeat one, 3 shuffle
         public float lastPosition = 0f;            // resume position (s)
         public float sleepMinutes = 0f;            // sleep timer selection (0 = off), persisted as preference
+        public TunePreset[] tunePresets = new TunePreset[3];
+        public CameraPreset[] camPresets = new CameraPreset[3];
     }
 
     public static class SettingsStore
@@ -132,6 +154,20 @@ namespace SpatialTheater
             if (d.version < 6) { d.lastPosition = 0f; }
             if (d.playlist == null) d.playlist = new string[0];
             d.playMode = Mathf.Clamp(d.playMode, 0, 3);
+            if (d.tunePresets == null || d.tunePresets.Length != 3)
+            {
+                var tp = new TunePreset[3];
+                if (d.tunePresets != null) for (int i = 0; i < 3 && i < d.tunePresets.Length; i++) tp[i] = d.tunePresets[i] ?? new TunePreset();
+                for (int i = 0; i < 3; i++) if (tp[i] == null) tp[i] = new TunePreset();
+                d.tunePresets = tp;
+            }
+            if (d.camPresets == null || d.camPresets.Length != 3)
+            {
+                var cp = new CameraPreset[3];
+                if (d.camPresets != null) for (int i = 0; i < 3 && i < d.camPresets.Length; i++) cp[i] = d.camPresets[i] ?? new CameraPreset();
+                for (int i = 0; i < 3; i++) if (cp[i] == null) cp[i] = new CameraPreset();
+                d.camPresets = cp;
+            }
             d.version = 6;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;

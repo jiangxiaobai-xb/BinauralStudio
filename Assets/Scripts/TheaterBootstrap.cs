@@ -482,6 +482,83 @@ namespace SpatialTheater
             PersistQueue();
         }
 
+        public void SaveTunePreset(int i)
+        {
+            if (i < 0 || i > 2) return;
+            SettingsData st = SettingsStore.Current;
+            var p = st.tunePresets[i] ?? new TunePreset();
+            p.used = true; p.masterDb = engine != null ? engine.masterDb : st.masterDb;
+            p.bassManagement = st.bassManagement; p.bassCrossover = st.bassCrossover;
+            p.eqGainsDb = (float[])st.eqGainsDb.Clone();
+            p.channelDb = (float[])st.channelDb.Clone();
+            p.channelMute = (bool[])st.channelMute.Clone();
+            p.channelDelayMs = (float[])st.channelDelayMs.Clone();
+            st.tunePresets[i] = p;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Preset] tune saved #" + (i + 1));
+        }
+
+        public void LoadTunePreset(int i)
+        {
+            if (i < 0 || i > 2) return;
+            SettingsData st = SettingsStore.Current;
+            var p = st.tunePresets[i];
+            if (p == null || !p.used) { Debug.Log("[ST][Preset] tune #" + (i + 1) + " empty"); return; }
+            st.bassManagement = p.bassManagement; st.bassCrossover = p.bassCrossover;
+            for (int k = 0; k < 12; k++) st.eqGainsDb[k] = (p.eqGainsDb != null && k < p.eqGainsDb.Length) ? p.eqGainsDb[k] : 0f;
+            int n = Mathf.Max(st.channelDb.Length, p.channelDb != null ? p.channelDb.Length : 0);
+            if (n > 0)
+            {
+                var nd = new float[n]; var nm = new bool[n]; var ndl = new float[n];
+                for (int k = 0; k < n; k++)
+                {
+                    nd[k] = (p.channelDb != null && k < p.channelDb.Length) ? p.channelDb[k] : 0f;
+                    nm[k] = (p.channelMute != null && k < p.channelMute.Length) && p.channelMute[k];
+                    ndl[k] = (p.channelDelayMs != null && k < p.channelDelayMs.Length) ? p.channelDelayMs[k] : 0f;
+                }
+                st.channelDb = nd; st.channelMute = nm; st.channelDelayMs = ndl;
+            }
+            if (engine != null)
+            {
+                engine.bassCrossover = p.bassCrossover;
+                engine.SetBass(p.bassManagement);
+                for (int k = 0; k < 12; k++) engine.SetEqGain(k, st.eqGainsDb[k]);
+                for (int k = 0; k < engine.voices.Count && k < st.channelDb.Length; k++)
+                {
+                    engine.SetChannelDb(k, st.channelDb[k]);
+                    engine.SetChannelMuted(k, k < st.channelMute.Length && st.channelMute[k]);
+                    engine.SetChannelDelayMs(k, k < st.channelDelayMs.Length ? st.channelDelayMs[k] : 0f);
+                }
+                engine.SetMasterDb(p.masterDb);
+                engine.ApplyAllVolumes();
+            }
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Preset] tune loaded #" + (i + 1));
+        }
+
+        public void SaveCamPreset(int i)
+        {
+            if (i < 0 || i > 2 || desktopRig == null) return;
+            SettingsData st = SettingsStore.Current;
+            var p = st.camPresets[i] ?? new CameraPreset();
+            p.used = true;
+            Vector3 v = desktopRig.transform.position;
+            p.x = v.x; p.y = v.y; p.z = v.z; p.yaw = desktopRig.yaw; p.pitch = desktopRig.pitch;
+            st.camPresets[i] = p; SettingsStore.MarkDirty();
+            Debug.Log(string.Format("[ST][Preset] cam saved #{0} ({1:F2},{2:F2}) yaw={3:F0}", i + 1, v.x, v.z, p.yaw));
+        }
+
+        public void LoadCamPreset(int i)
+        {
+            if (i < 0 || i > 2 || desktopRig == null) return;
+            var p = SettingsStore.Current.camPresets[i];
+            if (p == null || !p.used) { Debug.Log("[ST][Preset] cam #" + (i + 1) + " empty"); return; }
+            desktopRig.ApplyPose(p.x, p.z, p.yaw, p.pitch);
+            Vector3 v = desktopRig.transform.position;
+            v.y = p.y; desktopRig.transform.position = v;
+            Debug.Log("[ST][Preset] cam loaded #" + (i + 1));
+        }
+
         public void PrevTrack()
         {
             if (playlist == null || playlist.Count == 0) return;

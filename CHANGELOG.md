@@ -1,5 +1,8 @@
 # Changelog
 
+## v37.2 — Tuning & camera presets
+- PRESETS panel (预设 button): 3 tuning preset slots (master, bass management/crossover, 12-band EQ, per-channel gain/mute/delay) and 3 desktop camera presets.
+
 ## v37.1 — Queue editor, spectrum, media keys, panel hide
 - Queue editor panel (队列): browse 10 per page, click to play, move up/down, remove.
 - 16-bar spectrum strip in the transport panel.
