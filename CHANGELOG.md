@@ -1,5 +1,8 @@
 # Changelog
 
+## v37.5 — Fix speaker billboard with follow-camera on
+- `AudioEngine.BuildVoices` set `Instance` before `ClearVoices()`, which immediately nulled it; speakers never saw follow-camera state. Moved assignment after `ClearVoices()`.
+
 ## v37.4 — Draggable transport/queue/preset panels
 - TRANSPORT, QUEUE and PRESETS panels can now be dragged by their title bar; positions persist in settings.
 - QUEUE panel reopens with the 队列 button on TRANSPORT; H toggles all panels.
