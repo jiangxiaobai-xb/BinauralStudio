@@ -1,5 +1,8 @@
 # Changelog
 
+## v35 — Follow-camera speaker visuals
+- Speaker boxes now billboard toward the viewer (yaw only) every frame, so with "FOLLOW camera" on the box/driver keeps facing the camera while the array orbits with the view; positions remain rigidly attached to the camera pose.
+
 ## v34 — Fixes from code review
 - **Cache LRU direction fixed** (v33 sorted newest-first and evicted the most recently used entries first; now evicts oldest-first).
 - EQ: bands at 0 dB are skipped on the audio thread in binaural mode too (matches SpeakerMixer; less CPU).

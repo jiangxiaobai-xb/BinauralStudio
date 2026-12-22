@@ -199,10 +199,12 @@ namespace SpatialTheater
             box.transform.SetParent(visGo.transform, false);
             box.transform.localPosition = visualOffset;
             box.transform.localScale = ci.isLfe ? new Vector3(0.45f, 0.45f, 0.45f) : new Vector3(0.3f, 0.42f, 0.26f);
-            // face the listener
+            // visGo faces the listener (yaw only); SpeakerVisual keeps it billboarded toward the
+            // camera so the box/driver keeps facing the viewer when "follow camera" is on.
             Vector3 toListener = new Vector3(0f, ListenerHeight, 0f) - speakerGo.transform.position;
+            toListener.y = 0f;
             if (toListener.sqrMagnitude > 0.001f)
-                box.transform.rotation = Quaternion.LookRotation(toListener.normalized, Vector3.up);
+                visGo.transform.rotation = Quaternion.LookRotation(toListener.normalized, Vector3.up);
             box.GetComponent<Renderer>().sharedMaterial = mats.speaker;
             var col = box.GetComponent<Collider>();
             if (col != null) Object.Destroy(col);
@@ -241,6 +243,17 @@ namespace SpatialTheater
         {
             Visible = v;
             if (gameObject.activeSelf != v) gameObject.SetActive(v);
+        }
+
+        // Keep the speaker box facing the viewer (yaw only, upright) in every scene/mode.
+        void LateUpdate()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Vector3 to = cam.transform.position - transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.0001f)
+                transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
         }
     }
 
