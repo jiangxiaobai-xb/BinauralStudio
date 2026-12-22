@@ -15,7 +15,9 @@ Full manual (Chinese): [使用说明.md](使用说明.md)
 ## Build from source
 
 - Unity **2022.3.22f1c1**
-- Plugins: `Assets/Plugins/SteamAudio`, `Assets/StreamingAssets/ffmpeg/{ffmpeg.exe,ffprobe.exe}`
+- Large third-party binaries are **not** committed (see `.gitignore`). Provide them yourself:
+  - `Assets/StreamingAssets/ffmpeg/ffmpeg.exe` + `ffprobe.exe` — any Windows ffmpeg build (GPL/LGPL)
+  - `Assets/Plugins/SteamAudio/` — the official Steam Audio Unity plugin (Apache-2.0), from Valve's Steam Audio SDK
 - Batch build:
 
 ```
