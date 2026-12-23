@@ -51,7 +51,7 @@ namespace SpatialTheater
         UiToggle dirToggle, admOffsetToggle;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
-        Text wallMatText, floorMatText, ceilingMatText;
+        Text wallMatText, floorMatText, ceilingMatText, roomReflectText;
         InputField lyricsUrlInput;
 
         // ---- v40.2 key binding UI
@@ -613,7 +613,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 560f;
+            const float W = 560f, H = 590f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -656,19 +656,20 @@ namespace SpatialTheater
             admOffsetToggle = UiKit.Toggle(root, "AdmOffToggle", 290, 260, SettingsStore.Current.admObjectOffsetDrag, OnAdmOffsetToggle);
 
             // ---- v41.12: room acoustic materials
-            UiKit.Label(root, "RoomWallLabel", "墙面材质  WALL", 13, 16, 300, 160, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var wallBtn = UiKit.Button(root, "WallMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomWallMat), 13, 180, 300, 140, 30, delegate { CycleRoomMat(0); });
+            UiKit.Label(root, "RoomWallLabel", "墙面材质  WALL", 13, 16, 300, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var wallBtn = UiKit.Button(root, "WallMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomWallMat), 13, 160, 300, 220, 30, delegate { CycleRoomMat(0); });
             wallMatText = wallBtn.transform.Find("Label").GetComponent<Text>();
-            UiKit.Label(root, "RoomFloorLabel", "地面材质  FLOOR", 13, 332, 300, 150, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var floorBtn = UiKit.Button(root, "FloorMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomFloorMat), 13, 480, 300, 64, 30, delegate { CycleRoomMat(1); });
+            UiKit.Label(root, "RoomFloorLabel", "地面材质  FLOOR", 13, 16, 334, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var floorBtn = UiKit.Button(root, "FloorMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomFloorMat), 13, 160, 334, 220, 30, delegate { CycleRoomMat(1); });
             floorMatText = floorBtn.transform.Find("Label").GetComponent<Text>();
-            UiKit.Label(root, "RoomCeilLabel", "天花材质  CEILING", 13, 16, 338, 160, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var ceilBtn = UiKit.Button(root, "CeilMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomCeilingMat), 13, 180, 338, 140, 30, delegate { CycleRoomMat(2); });
+            UiKit.Label(root, "RoomCeilLabel", "天花材质  CEILING", 13, 16, 368, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var ceilBtn = UiKit.Button(root, "CeilMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomCeilingMat), 13, 160, 368, 220, 30, delegate { CycleRoomMat(2); });
             ceilingMatText = ceilBtn.transform.Find("Label").GetComponent<Text>();
+            roomReflectText = UiKit.Label(root, "RoomReflect", "", 13, 392, 300, 152, 70, UiKit.TextMain, TextAnchor.MiddleLeft);
 
             // ---- v41.12: lyrics custom source URL
-            UiKit.Label(root, "LyricsLabel", "歌词源 URL 模板（留空=仅本地 .lrc / 内嵌标签）", 13, 16, 380, W - 32, 24, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var urlGo = UiKit.Place(root, "LyricsUrlBg", 16, 408, W - 32, 32);
+            UiKit.Label(root, "LyricsLabel", "歌词源 URL 模板（留空=仅本地 .lrc / 内嵌标签）", 13, 16, 410, W - 32, 24, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var urlGo = UiKit.Place(root, "LyricsUrlBg", 16, 438, W - 32, 32);
             var urlImg = urlGo.gameObject.AddComponent<Image>();
             urlImg.sprite = UiKit.Capsule(10);
             urlImg.type = Image.Type.Sliced;
@@ -688,7 +689,7 @@ namespace SpatialTheater
             uinp.onEndEdit.AddListener(OnLyricsUrlChanged);
             lyricsUrlInput = uinp;
 
-            UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质在下次加载场景后完全生效。", 11, 16, 450, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质切换后立即重建声学场景生效。", 11, 16, 478, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
             RefreshDirUI();
         }
 
@@ -736,6 +737,7 @@ namespace SpatialTheater
             if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
             if (avLeadBar != null) avLeadBar.SetValue(d.avVideoLeadMs);
             if (avLeadVal != null) avLeadVal.text = d.avVideoLeadMs.ToString("0");
+            RefreshRoomReflectUI();
         }
 
         void OnAdmOffsetToggle(bool v)
@@ -753,6 +755,14 @@ namespace SpatialTheater
             else { d.roomCeilingMat = RoomBuilder.Cycle(d.roomCeilingMat); if (ceilingMatText != null) ceilingMatText.text = RoomBuilder.LabelOf(d.roomCeilingMat); }
             SettingsStore.MarkDirty();
             RoomBuilder.ApplyRuntimeMaterials();
+            RefreshRoomReflectUI();
+        }
+
+        void RefreshRoomReflectUI()
+        {
+            if (roomReflectText == null) return;
+            SettingsData d = SettingsStore.Current;
+            roomReflectText.text = "整体反射 " + Mathf.RoundToInt(RoomBuilder.OverallReflectivity() * 100f) + "%\n混响滑块 " + Mathf.RoundToInt(d.reverbMix * 100f) + "%";
         }
 
         void OnLyricsUrlChanged(string s)

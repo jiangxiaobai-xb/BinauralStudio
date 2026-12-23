@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.12b — Live room acoustic mesh + reflection strength readout
+- Room materials now take effect immediately: `RoomAcousticScene` builds the 6-surface Steam Audio static mesh (12 triangles, separate wall/floor/ceiling material indices) directly at runtime and swaps it on the live simulation scene + commits; no restart or scene reload needed. (Previously the runtime `SteamAudioGeometry` components were never part of the pre-exported scene, so the material choice had no audible effect.)
+- UI: each material button shows an approximate reflection strength (1 − average absorption, e.g. 石膏墙 · 反射 95%), and the EXPERIMENTS panel shows the area-weighted overall room reflectivity plus the current reverb slider value.
+
 ## v41.12 — Experimental ADM object offsets, room materials, export progress, custom lyrics source
 - **ADM object drag offsets (experimental, off by default)**: the EXPERIMENTS panel has a new "ADM 对象拖动偏移" switch. When enabled, placement mode (P) lets you drag the 15 ADM object channels; the drag is stored as a per-channel offset on top of the animated keyframe trajectory (sound follows live), persisted in `settings.json`; "restore defaults" clears all offsets. When off, objects stay locked as before.
 - **Room acoustic materials**: wall / floor / ceiling can be switched between 7 presets (Plaster / Carpet / Wood / Tile / Glass / Curtain / Acoustic) in the EXPERIMENTS panel; each maps to Steam Audio absorption/scattering values. Saved and applied at scene load; the live room geometry is also updated and the simulation scene re-committed.

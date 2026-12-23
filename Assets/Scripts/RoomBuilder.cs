@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SpatialTheater
@@ -117,13 +118,8 @@ namespace SpatialTheater
             Cube("WallBack", root, new Vector3(0f, Height * 0.5f, BackZ - 0.05f), new Vector3(Width, Height, 0.1f), mats.wall);
 
             // Acoustic geometry for Steam Audio realtime reflections
-            SettingsData sd = SettingsStore.Current;
-            AddAcoustic(root.Find("Floor"), sd.roomFloorMat);
-            AddAcoustic(root.Find("Ceiling"), sd.roomCeilingMat);
-            AddAcoustic(root.Find("WallLeft"), sd.roomWallMat);
-            AddAcoustic(root.Find("WallRight"), sd.roomWallMat);
-            AddAcoustic(root.Find("WallFront"), sd.roomWallMat);
-            AddAcoustic(root.Find("WallBack"), sd.roomWallMat);
+            // v41.12b: build the Steam Audio static room mesh at runtime (live material updates)
+            root.gameObject.AddComponent<RoomAcousticScene>();
 
             // Screen frame (the screen surface itself is built by ScreenSurface)
             Cube("ScreenFrame", root, new Vector3(0f, ScreenCenterY, ScreenZ + 0.06f),
@@ -158,8 +154,34 @@ namespace SpatialTheater
 
         public static string LabelOf(string name)
         {
+            for (int i = 0; i < MaterialNames.Length; i++) if (MaterialNames[i] == name) return MaterialLabels[i] + " · 反射 " + Mathf.RoundToInt(Reflectivity(name) * 100f) + "%";
+            return MaterialLabels[0] + " · 反射 " + Mathf.RoundToInt(Reflectivity(MaterialNames[0]) * 100f) + "%";
+        }
+
+        public static string ShortLabelOf(string name)
+        {
             for (int i = 0; i < MaterialNames.Length; i++) if (MaterialNames[i] == name) return MaterialLabels[i];
             return MaterialLabels[0];
+        }
+
+        /// <summary>Approximate reflection strength: 1 - average absorption (0..1).</summary>
+        public static float Reflectivity(string name)
+        {
+            MaterialPreset p = Preset(name);
+            return Mathf.Clamp01(1f - (p.lo + p.mid + p.hi) / 3f);
+        }
+
+        /// <summary>Area-weighted overall reflectivity of the room (floor/ceiling/walls).</summary>
+        public static float OverallReflectivity()
+        {
+            SettingsData sd = SettingsStore.Current;
+            float wallArea = 2f * (Width * Height) + 2f * (Depth * Height);
+            float floorArea = Width * Depth;
+            float total = wallArea + 2f * floorArea;
+            float r = (Reflectivity(sd.roomWallMat) * wallArea
+                     + Reflectivity(sd.roomFloorMat) * floorArea
+                     + Reflectivity(sd.roomCeilingMat) * floorArea) / total;
+            return Mathf.Clamp01(r);
         }
 
         public static string Cycle(string name)
@@ -169,39 +191,32 @@ namespace SpatialTheater
             return MaterialNames[0];
         }
 
-        static SteamAudio.SteamAudioMaterial MakePreset(string name)
+        public struct MaterialPreset { public float lo, mid, hi, sc; }
+
+        public static MaterialPreset Preset(string name)
         {
-            var m = ScriptableObject.CreateInstance<SteamAudio.SteamAudioMaterial>();
-            float lo = 0.05f, mid = 0.05f, hi = 0.05f, sc = 0.5f;
+            MaterialPreset p;
             switch ((name ?? "").ToLowerInvariant())
             {
-                case "carpet":   lo = 0.15f; mid = 0.35f; hi = 0.55f; sc = 0.25f; break;
-                case "wood":     lo = 0.15f; mid = 0.11f; hi = 0.10f; sc = 0.40f; break;
-                case "tile":     lo = 0.02f; mid = 0.02f; hi = 0.03f; sc = 0.15f; break;
-                case "glass":    lo = 0.04f; mid = 0.03f; hi = 0.02f; sc = 0.10f; break;
-                case "curtain":  lo = 0.30f; mid = 0.55f; hi = 0.65f; sc = 0.20f; break;
-                case "acoustic": lo = 0.60f; mid = 0.70f; hi = 0.75f; sc = 0.40f; break;
-                default:         lo = 0.05f; mid = 0.05f; hi = 0.05f; sc = 0.50f; break; // Plaster
+                case "carpet":   p.lo = 0.15f; p.mid = 0.35f; p.hi = 0.55f; p.sc = 0.25f; break;
+                case "wood":     p.lo = 0.15f; p.mid = 0.11f; p.hi = 0.10f; p.sc = 0.40f; break;
+                case "tile":     p.lo = 0.02f; p.mid = 0.02f; p.hi = 0.03f; p.sc = 0.15f; break;
+                case "glass":    p.lo = 0.04f; p.mid = 0.03f; p.hi = 0.02f; p.sc = 0.10f; break;
+                case "curtain":  p.lo = 0.30f; p.mid = 0.55f; p.hi = 0.65f; p.sc = 0.20f; break;
+                case "acoustic": p.lo = 0.60f; p.mid = 0.70f; p.hi = 0.75f; p.sc = 0.40f; break;
+                default:         p.lo = 0.05f; p.mid = 0.05f; p.hi = 0.05f; p.sc = 0.50f; break; // Plaster
             }
-            m.lowFreqAbsorption = lo; m.midFreqAbsorption = mid; m.highFreqAbsorption = hi;
-            m.scattering = sc;
-            m.lowFreqTransmission = 0f; m.midFreqTransmission = 0f; m.highFreqTransmission = 0f;
-            return m;
+            return p;
         }
 
-        static void AddAcoustic(Transform t, string matName)
+        static SteamAudio.SteamAudioMaterial MakePreset(string name)
         {
-            if (t == null) return;
-            try
-            {
-                var g = t.gameObject.AddComponent<SteamAudio.SteamAudioGeometry>();
-                var m = MakePreset(matName);
-                if (m != null) g.material = m;
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[ST][Room] acoustic geometry failed on " + t.name + ": " + e.Message);
-            }
+            MaterialPreset p = Preset(name);
+            var m = ScriptableObject.CreateInstance<SteamAudio.SteamAudioMaterial>();
+            m.lowFreqAbsorption = p.lo; m.midFreqAbsorption = p.mid; m.highFreqAbsorption = p.hi;
+            m.scattering = p.sc;
+            m.lowFreqTransmission = 0f; m.midFreqTransmission = 0f; m.highFreqTransmission = 0f;
+            return m;
         }
 
         /// <summary>Update acoustic materials on the live room geometry. Steam Audio rebuilds the
@@ -209,26 +224,13 @@ namespace SpatialTheater
         public static void ApplyRuntimeMaterials()
         {
             SettingsData sd = SettingsStore.Current;
-            Transform root = null;
             var room = GameObject.Find("Room");
-            if (room != null) root = room.transform;
-            if (root == null) return;
-            ApplyOne(root.Find("Floor"), sd.roomFloorMat);
-            ApplyOne(root.Find("Ceiling"), sd.roomCeilingMat);
-            ApplyOne(root.Find("WallLeft"), sd.roomWallMat);
-            ApplyOne(root.Find("WallRight"), sd.roomWallMat);
-            ApplyOne(root.Find("WallFront"), sd.roomWallMat);
-            ApplyOne(root.Find("WallBack"), sd.roomWallMat);
-            try { SteamAudio.SteamAudioManager.ScheduleCommitScene(); } catch { }
-            Debug.Log(string.Format("[ST][Room] materials -> wall={0} floor={1} ceiling={2}",
-                sd.roomWallMat, sd.roomFloorMat, sd.roomCeilingMat));
-        }
-
-        static void ApplyOne(Transform t, string matName)
-        {
-            if (t == null) return;
-            var g = t.GetComponent<SteamAudio.SteamAudioGeometry>();
-            if (g != null) g.material = MakePreset(matName);
+            if (room == null) return;
+            var ras = room.GetComponent<RoomAcousticScene>();
+            if (ras == null) ras = room.AddComponent<RoomAcousticScene>();
+            ras.RebuildNow();
+            Debug.Log(string.Format("[ST][Room] materials -> wall={0} floor={1} ceiling={2} overallReflect={3:0}%",
+                sd.roomWallMat, sd.roomFloorMat, sd.roomCeilingMat, Mathf.RoundToInt(OverallReflectivity() * 100f)));
         }
 
         static void PointLight(Transform parent, string name, Vector3 pos, Color color, float intensity, float range)
@@ -342,6 +344,126 @@ namespace SpatialTheater
             Camera cam = Camera.main;
             if (cam == null) return;
             transform.rotation = cam.transform.rotation;
+        }
+    }
+
+    /// <summary>v41.12b: builds/replaces the Steam Audio static room mesh at runtime so material
+    /// presets take effect immediately (the scene has no pre-exported room asset).</summary>
+    public class RoomAcousticScene : MonoBehaviour
+    {
+        SteamAudio.StaticMesh mesh;
+        bool built;
+        float retryAt;
+
+        void Start() { TryBuild(); }
+
+        void Update()
+        {
+            if (!built && Time.unscaledTime >= retryAt) TryBuild();
+        }
+
+        void OnDestroy()
+        {
+            ReleaseMesh();
+        }
+
+        void TryBuild()
+        {
+            retryAt = Time.unscaledTime + 0.5f;
+            if (SteamAudio.SteamAudioManager.Context == null || SteamAudio.SteamAudioManager.CurrentScene == null) return;
+            RebuildNow();
+        }
+
+        public void RebuildNow()
+        {
+            try
+            {
+                var scene = SteamAudio.SteamAudioManager.CurrentScene;
+                var ctx = SteamAudio.SteamAudioManager.Context;
+                if (scene == null || ctx == null) return;
+                ReleaseMesh();
+
+                SettingsData sd = SettingsStore.Current;
+                RoomBuilder.MaterialPreset w = RoomBuilder.Preset(sd.roomWallMat);
+                RoomBuilder.MaterialPreset f = RoomBuilder.Preset(sd.roomFloorMat);
+                RoomBuilder.MaterialPreset c = RoomBuilder.Preset(sd.roomCeilingMat);
+
+                float hw = RoomBuilder.Width * 0.5f;
+                float y0 = 0f, y1 = RoomBuilder.Height;
+                float zF = RoomBuilder.FrontZ, zB = RoomBuilder.BackZ;
+
+                // 6 surfaces * 4 verts each; triangle material index: 0 floor, 1 ceiling, 2 walls
+                Vector3 pos = transform.position;
+                Quaternion rot = transform.rotation;
+                SteamAudio.Vector3[] v = new SteamAudio.Vector3[]
+                {
+                    // floor
+                    IV(-hw, y0, zF), IV(hw, y0, zF), IV(hw, y0, zB), IV(-hw, y0, zB),
+                    // ceiling
+                    IV(-hw, y1, zF), IV(hw, y1, zF), IV(hw, y1, zB), IV(-hw, y1, zB),
+                    // left wall (x=-hw)
+                    IV(-hw, y0, zB), IV(-hw, y1, zB), IV(-hw, y1, zF), IV(-hw, y0, zF),
+                    // right wall (x=+hw)
+                    IV(hw, y0, zF), IV(hw, y1, zF), IV(hw, y1, zB), IV(hw, y0, zB),
+                    // front wall (z=+zF)
+                    IV(-hw, y0, zF), IV(-hw, y1, zF), IV(hw, y1, zF), IV(hw, y0, zF),
+                    // back wall (z=zB)
+                    IV(hw, y0, zB), IV(hw, y1, zB), IV(-hw, y1, zB), IV(-hw, y0, zB),
+                };
+                var tris = new List<SteamAudio.Triangle>();
+                var midx = new List<int>();
+                for (int srf = 0; srf < 6; srf++)
+                {
+                    int b = srf * 4;
+                    tris.Add(new SteamAudio.Triangle { index0 = b, index1 = b + 1, index2 = b + 2 });
+                    tris.Add(new SteamAudio.Triangle { index0 = b, index1 = b + 2, index2 = b + 3 });
+                    int mi = srf == 0 ? 0 : (srf == 1 ? 1 : 2);
+                    midx.Add(mi); midx.Add(mi);
+                }
+                var mats = new SteamAudio.Material[]
+                {
+                    ToIpl(f), ToIpl(c), ToIpl(w)
+                };
+
+                mesh = new SteamAudio.StaticMesh(ctx, scene, v, tris.ToArray(), midx.ToArray(), mats);
+                mesh.AddToScene(scene);
+                SteamAudio.SteamAudioManager.ScheduleCommitScene();
+                built = true;
+                Debug.Log(string.Format("[ST][Room] acoustic mesh built: 12 tris, wall={0} floor={1} ceiling={2} reflect={3:0}%",
+                    sd.roomWallMat, sd.roomFloorMat, sd.roomCeilingMat, Mathf.RoundToInt(RoomBuilder.OverallReflectivity() * 100f)));
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[ST][Room] acoustic mesh rebuild failed: " + e.Message);
+                built = false;
+            }
+        }
+
+        SteamAudio.Vector3 IV(float x, float y, float z)
+        {
+            Vector3 w = transform.TransformPoint(new Vector3(x, y, z));
+            return new SteamAudio.Vector3 { x = w.x, y = w.y, z = w.z };
+        }
+
+        static SteamAudio.Material ToIpl(RoomBuilder.MaterialPreset p)
+        {
+            var m = new SteamAudio.Material();
+            m.absorptionLow = p.lo; m.absorptionMid = p.mid; m.absorptionHigh = p.hi;
+            m.scattering = p.sc;
+            m.transmissionLow = 0f; m.transmissionMid = 0f; m.transmissionHigh = 0f;
+            return m;
+        }
+
+        void ReleaseMesh()
+        {
+            var scene = SteamAudio.SteamAudioManager.CurrentScene;
+            if (mesh != null)
+            {
+                try { if (scene != null) mesh.RemoveFromScene(scene); } catch { }
+                try { mesh.Release(); } catch { }
+                mesh = null;
+            }
+            built = false;
         }
     }
 }
