@@ -31,6 +31,11 @@ namespace SpatialTheater
         readonly bool[] ready;
         readonly object gate = new object();
         readonly List<int> queue = new List<int>();
+        // v41.6: failed-segment bookkeeping — without this a failing segment is re-decoded in a
+        // tight loop (spawning ffmpeg for every channel again and again + log spam forever).
+        readonly int[] failCount;
+        readonly DateTime[] retryAt;
+        const int MaxSegmentAttempts = 6;
         long hintSample;
         Thread worker;
         volatile bool stop;
@@ -55,6 +60,8 @@ namespace SpatialTheater
             dir = Path.Combine(Decoder.CacheRoot, Decoder.HashFor(info));
             segRoot = Path.Combine(dir, "seg");
             ready = new bool[segCount];
+            failCount = new int[segCount];
+            retryAt = new DateTime[segCount];
             try
             {
                 Directory.CreateDirectory(segRoot);
@@ -140,6 +147,13 @@ namespace SpatialTheater
             lock (gate)
             {
                 hintSample = sample;
+                // An explicit seek/play request retries a segment that previously failed.
+                if (failCount[k] > 0)
+                {
+                    failCount[k] = 0;
+                    retryAt[k] = DateTime.MinValue;
+                    error = null;
+                }
                 if (!ready[k] && !queue.Contains(k)) queue.Add(k);
                 Monitor.PulseAll(gate);
             }
@@ -159,11 +173,14 @@ namespace SpatialTheater
                 int task = -1;
                 lock (gate)
                 {
+                    DateTime now = DateTime.UtcNow;
                     while (queue.Count > 0)
                     {
                         int k = queue[0];
                         queue.RemoveAt(0);
-                        if (k >= 0 && k < segCount && !ready[k]) { task = k; break; }
+                        if (k >= 0 && k < segCount && !ready[k] &&
+                            failCount[k] < MaxSegmentAttempts &&
+                            (failCount[k] == 0 || now >= retryAt[k])) { task = k; break; }
                     }
                     if (task < 0)
                     {
@@ -171,7 +188,9 @@ namespace SpatialTheater
                         for (int d = 0; d <= PrefetchAhead; d++)
                         {
                             int k = h + d;
-                            if (k >= 0 && k < segCount && !ready[k]) { task = k; break; }
+                            if (k >= 0 && k < segCount && !ready[k] &&
+                                failCount[k] < MaxSegmentAttempts &&
+                                (failCount[k] == 0 || now >= retryAt[k])) { task = k; break; }
                         }
                     }
                     if (task < 0)
@@ -189,11 +208,31 @@ namespace SpatialTheater
                     {
                         ready[task] = true;
                         segmentsDecoded++;
+                        failCount[task] = 0;
+                        retryAt[task] = DateTime.MinValue;
+                        error = null;
                     }
                     else if (!stop)
                     {
+                        failCount[task]++;
+                        int n = failCount[task];
+                        if (n >= MaxSegmentAttempts)
+                        {
+                            retryAt[task] = DateTime.MaxValue;
+                            try { string d = SegDir(task); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+                        }
+                        else
+                        {
+                            // exponential backoff: 2, 4, 8, 16, 30 s
+                            int delay = n <= 1 ? 2 : n == 2 ? 4 : n == 3 ? 8 : n == 4 ? 16 : 30;
+                            retryAt[task] = DateTime.UtcNow.AddSeconds(delay);
+                        }
                         error = err;
-                        UnityEngine.Debug.LogWarning(string.Format("[ST][PcmStore] segment {0} failed: {1}", task, err));
+                        if (n == 1 || n >= MaxSegmentAttempts)
+                            UnityEngine.Debug.LogWarning(string.Format(
+                                "[ST][PcmStore] segment {0} failed ({1}/{2}, {3}): {4}", task, n, MaxSegmentAttempts,
+                                n >= MaxSegmentAttempts ? "giving up until next seek" : "retry in " + (retryAt[task] - DateTime.UtcNow).TotalSeconds.ToString("0") + "s",
+                                err));
                     }
                     Monitor.PulseAll(gate);
                 }

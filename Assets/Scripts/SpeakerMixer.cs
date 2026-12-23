@@ -248,6 +248,7 @@ namespace SpatialTheater
         {
             lock (gate) { playing = false; }
             if (src != null) src.Stop();
+            if (clip != null) { Destroy(clip); clip = null; }
             if (mv != null)
             {
                 for (int i = 0; i < mv.Length; i++)

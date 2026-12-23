@@ -50,18 +50,34 @@ namespace SpatialTheater
                     keep = Path.GetFullPath(keepDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 var entries = new List<KeyValuePair<DirectoryInfo, long>>();
                 long total = 0;
-                foreach (var d in new DirectoryInfo(root).GetDirectories())
+                // v41.6: protect directories written in the last 2 minutes (active decode/export).
+                DateTime activeCutoff = DateTime.UtcNow.AddSeconds(-120);
+                var topDirs = new List<DirectoryInfo>(new DirectoryInfo(root).GetDirectories());
+                foreach (var d in topDirs)
                 {
-                    string full = Path.GetFullPath(d.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    long sz = 0;
-                    try
+                    // v41.6: the ADM export cache holds one large subdirectory per exported film;
+                    // count every adm/<hash> separately so old exports can be evicted independently.
+                    IEnumerable<DirectoryInfo> items;
+                    if (string.Equals(d.Name, "adm", StringComparison.OrdinalIgnoreCase))
                     {
-                        foreach (var f in d.EnumerateFiles("*", SearchOption.AllDirectories)) sz += f.Length;
+                        try { items = d.GetDirectories(); }
+                        catch { continue; }
                     }
-                    catch { }
-                    total += sz;
-                    if (keep != null && string.Equals(full, keep, StringComparison.OrdinalIgnoreCase)) continue;
-                    entries.Add(new KeyValuePair<DirectoryInfo, long>(d, sz));
+                    else items = new[] { d };
+                    foreach (var it in items)
+                    {
+                        string full = Path.GetFullPath(it.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        long sz = 0;
+                        try
+                        {
+                            foreach (var f in it.EnumerateFiles("*", SearchOption.AllDirectories)) sz += f.Length;
+                        }
+                        catch { }
+                        total += sz;
+                        if (keep != null && string.Equals(full, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                        try { if (it.LastWriteTimeUtc > activeCutoff) continue; } catch { }
+                        entries.Add(new KeyValuePair<DirectoryInfo, long>(it, sz));
+                    }
                 }
                 if (total <= quotaBytes) return;
                 entries.Sort((a, b) => a.Key.LastWriteTimeUtc.CompareTo(b.Key.LastWriteTimeUtc)); // oldest first (evict LRU)

@@ -274,6 +274,14 @@ namespace SpatialTheater
             foreach (var v in voices)
             {
                 if (v.pcm != null) v.pcm.Close();
+                // v41.6: destroy the streamed AudioClip too (Destroy(go) does NOT destroy clips;
+                // each clip holds a PCM callback reference -> accumulates over track loads).
+                if (v.src != null && v.src.clip != null) Destroy(v.src.clip);
+                else if (v.go != null)
+                {
+                    AudioSource s = v.go.GetComponent<AudioSource>();
+                    if (s != null && s.clip != null) Destroy(s.clip);
+                }
                 if (v.go != null) Destroy(v.go);
             }
             voices.Clear();
@@ -285,6 +293,7 @@ namespace SpatialTheater
             ambiOrder = 0;
             ambiChannels = 0;
             if (ambiPcm != null) { ambiPcm.Close(); ambiPcm = null; }
+            if (ambiSrc != null && ambiSrc.clip != null) Destroy(ambiSrc.clip);
             if (ambiGo != null) { Destroy(ambiGo); ambiGo = null; }
             ambiSrc = null;
         }

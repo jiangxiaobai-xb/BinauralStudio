@@ -2270,9 +2270,12 @@ namespace SpatialTheater
         {
             if (engine == null) return;
             masterBar.SetValue(engine.masterDb + 40f);
-            masterValText.text = engine.masterDb.ToString("0.0") + " dB";
-            masterMuteImg.color = engine.masterMuted ? UiKit.Red : UiKit.BtnBg;
-            masterMuteText.text = engine.masterMuted ? "MUTED" : "MUTE";
+            string mv = engine.masterDb.ToString("0.0") + " dB";
+            if (masterValText != null && masterValText.text != mv) masterValText.text = mv;
+            Color mc = engine.masterMuted ? UiKit.Red : UiKit.BtnBg;
+            if (masterMuteImg != null && masterMuteImg.color != mc) masterMuteImg.color = mc;
+            string mm = engine.masterMuted ? "MUTED" : "MUTE";
+            if (masterMuteText != null && masterMuteText.text != mm) masterMuteText.text = mm;
             RefreshBassUI();
             RefreshAllChUI();
             RefreshOutputUI();
@@ -2369,8 +2372,8 @@ namespace SpatialTheater
             for (int i = 0; i < rows.Count; i++) RefreshRow(i);
             RefreshAll();
 
-            // periodic level snapshot in the player log (2 s) for diagnostics
-            if (engine.state == AudioEngine.State.Playing && Time.unscaledTime - lastLevelLog >= 2f)
+            // v41.6: periodic level snapshot only with -stverbose (it was ~65 MB/day of log)
+            if (TheaterBootstrap.verboseLog && engine.state == AudioEngine.State.Playing && Time.unscaledTime - lastLevelLog >= 2f)
             {
                 lastLevelLog = Time.unscaledTime;
                 engine.LogLevels("t=" + engine.CurrentTime.ToString("0.0") + "s");

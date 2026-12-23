@@ -54,6 +54,10 @@ namespace SpatialTheater
         public int rtHeight = 2160;
         float syncCooldown = 0f;
         float syncLogTimer = 0f;
+        float cacheCleanupTimer = 0f;
+        float memLogTimer = 0f;
+        string lastDecodeDir;
+        public static bool verboseLog = false; // -stverbose: periodic [ST][Sync]/[ST][Level]/memory logs
         bool demoWalk = false;
         bool hasCamPose = false;
         float camX, camZ, camYaw, camPitch;
@@ -72,6 +76,8 @@ namespace SpatialTheater
         {
             Application.targetFrameRate = 90;
             Debug.Log("[ST] Awake: SpatialTheater starting");
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a == "-stverbose") verboseLog = true;
 
             // ---- v2 batch A: persistent settings
             SettingsData st = SettingsStore.Load();
@@ -1006,12 +1012,14 @@ namespace SpatialTheater
                     yield break;
                 }
                 progress = 1f;
+                lastDecodeDir = dr.dir;
                 Debug.Log(string.Format("[ST][Decode] ok cacheHit={0} channels={1} totalSamples={2} ({3:F1}s) mode=pcm-stream dir={4}",
                     dr.fromCache, dr.pcmPaths.Length, dr.totalSamples, dr.totalSamples / 48000f, dr.dir));
             }
 
             // ---- wire up streamed voices (no full-file AudioClip in memory)
             statusLine = "准备流式播放…";
+            lastDecodeDir = dr.dir;
             lastPath = path;
             if (info.ambisonic)
             {
@@ -1467,6 +1475,35 @@ namespace SpatialTheater
             UpdateTransport();
             UpdateSubtitle();
             if (screen != null) screen.hidePlaceholder = (lyrics != null && lyrics.Visible);
+
+            // v41.6: enforce the decoded-PCM cache quota while running (a long session that
+            // switches films/songs otherwise grows the temp cache without bound until restart).
+            cacheCleanupTimer += Time.unscaledDeltaTime;
+            if (cacheCleanupTimer >= 300f)
+            {
+                cacheCleanupTimer = 0f;
+                string keep = (engine != null && engine.store != null) ? engine.store.dir : lastDecodeDir;
+                string keepCopy = keep;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate { Decoder.CleanupCache(keepCopy); });
+            }
+            if (verboseLog)
+            {
+                memLogTimer += Time.unscaledDeltaTime;
+                if (memLogTimer >= 1800f)
+                {
+                    memLogTimer = 0f;
+                    try
+                    {
+                        var pr = System.Diagnostics.Process.GetCurrentProcess();
+                        pr.Refresh();
+                        Debug.Log(string.Format(
+                            "[ST][Mem] ws={0:F0}MB private={1:F0}MB gc={2:F0}MB threads={3} handles={4}",
+                            pr.WorkingSet64 / 1048576.0, pr.PrivateMemorySize64 / 1048576.0,
+                            GC.GetTotalMemory(false) / 1048576.0, pr.Threads.Count, pr.HandleCount));
+                    }
+                    catch { }
+                }
+            }
             if (screen == null || screen.video == null || engine == null) return;
             VideoSurface v = screen.video;
             syncCooldown -= Time.unscaledDeltaTime;
@@ -1494,12 +1531,15 @@ namespace SpatialTheater
                     }
                 }
 
-                syncLogTimer += Time.unscaledDeltaTime;
-                if (syncLogTimer >= 2f)
+                if (verboseLog)
                 {
-                    syncLogTimer = 0f;
-                    Debug.Log(string.Format("[ST][Sync] audio={0:F2}s video={1:F2}s diff={2:F2}s",
-                        at, v.Time, v.Time - at));
+                    syncLogTimer += Time.unscaledDeltaTime;
+                    if (syncLogTimer >= 2f)
+                    {
+                        syncLogTimer = 0f;
+                        Debug.Log(string.Format("[ST][Sync] audio={0:F2}s video={1:F2}s diff={2:F2}s",
+                            at, v.Time, v.Time - at));
+                    }
                 }
             }
             else if (engine.state == AudioEngine.State.Paused && v.Opened && v.IsPrepared)

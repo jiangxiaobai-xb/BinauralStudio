@@ -1,5 +1,12 @@
 # Changelog
 
+## v41.6 — Long-session stability (no unbounded accumulation)
+- Progressive decoder: a failed 15 s segment is no longer retried in a tight loop (it used to respawn ffmpeg for every channel and spam the log forever). Failures now back off (2/4/8/16/30 s), give up after 6 attempts and remove the partial segment; an explicit seek/play resets the retry state.
+- Decoded-PCM cache quota (16 GB) is now enforced during playback too: a background cleanup runs every 5 minutes, keeping the current file's cache, protecting directories written in the last 2 minutes, and counting each ADM export (`adm/<hash>`) as its own LRU entry.
+- Fixed leaked streamed `AudioClip`s: switching tracks now destroys the per-channel clips (plus ambisonic and speaker-mixer clips) instead of only their GameObjects.
+- Periodic diagnostics are opt-in: `[ST][Level]` (2 s level snapshot) and 2 s `[ST][Sync]` lines now only appear with the `-stverbose` command-line switch. `-stverbose` also logs a memory/handle snapshot every 30 minutes (`[ST][Mem]`). Default logs stay small.
+- UI: per-frame `RefreshAll` only assigns master volume/mute text when the value actually changed (less GC churn).
+
 ## v41.5 — Grouped mixer rows for Atmos / ADM
 - Mixer panel now groups channels when ADM objects are present: a static "BED" header, then a clickable "OBJECTS · N" header that is collapsed by default (toggle to expand/collapse). Collapsing keeps the panel compact; expanded shows all 25 channels as before.
 - Channel count label shows `10 CH + 15 OBJ`; selection is preserved across the toggle.
