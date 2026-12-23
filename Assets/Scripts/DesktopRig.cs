@@ -52,7 +52,7 @@ namespace SpatialTheater
         void OnApplicationFocus(bool focus)
         {
             // Unity may drop the cursor lock when the window loses/regains focus. Restore it.
-            if (focus && hadLockFocus)
+            if (focus && hadLockFocus && !suspended)
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;

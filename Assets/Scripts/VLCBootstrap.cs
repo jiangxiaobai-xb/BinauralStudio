@@ -36,7 +36,7 @@ namespace SpatialTheater
                     Debug.LogWarning("[ST][VLC] Core.Initialize skipped: " + Error);
                     return false;
                 }
-                LibVLCSharp.Shared.Core.Initialize(dir);
+                LibVLCSharp.Core.Initialize(dir);
                 LibDirectory = dir;
                 Initialized = true;
                 // tell VLCUnity's own CreateLibVLC() not to call Core.Initialize again

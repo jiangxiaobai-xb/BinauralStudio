@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -386,7 +385,7 @@ namespace LibVLCSharp
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX || UNITY_EMBEDDED_LINUX
             Core.Initialize(OnLoad.LibVLCDirectory); // Load bundled Linux libvlc.
 #else
-            InitializeCoreOnce(); // Load VLC dlls (patched for SpatialTheater: explicit dir + idempotent)
+            Core.Initialize(Application.dataPath); // Load VLC dlls
 #endif
 
             var args = new List<string>();
@@ -401,44 +400,6 @@ namespace LibVLCSharp
             Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
 
             VLCUnityLogger.HookLibVLC(LibVLC);
-        }
-
-        /// <summary>
-        /// SpatialTheater patch: LibVLCSharp.Core.Initialize may only run once and the DLLs do not live
-        /// in Application.dataPath in every layout (editor: Assets/VLCUnity/Plugins/Windows/x86_64,
-        /// build: &lt;app&gt;_Data/Plugins/x86_64). VLCBootstrap sets ST_VLC_DIR / ST_VLC_INIT before us;
-        /// if VLCMediaPlayer is created directly we resolve the folder ourselves.
-        /// </summary>
-        private static bool _coreInitDone;
-        private static void InitializeCoreOnce()
-        {
-            if (_coreInitDone) return;
-            if (Environment.GetEnvironmentVariable("ST_VLC_INIT") == "1")
-            {
-                _coreInitDone = true;
-                return;
-            }
-            _coreInitDone = true;
-            string dir = Environment.GetEnvironmentVariable("ST_VLC_DIR");
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
-            {
-                string data = Application.dataPath;
-                string[] candidates =
-                {
-                    Path.Combine(data, "VLCUnity", "Plugins", "Windows", "x86_64"),
-                    Path.Combine(data, "Plugins", "x86_64"),
-                    Path.Combine(data, "Plugins", "Windows", "x86_64"),
-                    data,
-                };
-                dir = data;
-                foreach (string c in candidates)
-                {
-                    if (File.Exists(Path.Combine(c, "libvlc.dll"))) { dir = c; break; }
-                }
-            }
-            Core.Initialize(dir);
-            Environment.SetEnvironmentVariable("ST_VLC_DIR", dir);
-            Environment.SetEnvironmentVariable("ST_VLC_INIT", "1");
         }
 
         private void CreateMediaPlayer()

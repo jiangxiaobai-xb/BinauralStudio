@@ -23,7 +23,7 @@ namespace SpatialTheater
         public ScreenSurface screen;
         public LyricsView lyrics;
         public OceanScene oceanScene;
-        bool placeTest, placeVerify, ambiTest;
+        bool placeTest, placeVerify, ambiTest, trackTest;
         public PlacementController placer;
 
         public bool busy;
@@ -266,6 +266,7 @@ namespace SpatialTheater
                 if (a == "-noautoplay") { autoPlay = false; continue; }
                 if (a == "-stplaceverify") { placeVerify = true; continue; }
                 if (a == "-stambitest") { ambiTest = true; continue; }
+                if (a == "-sttracktest") { trackTest = true; continue; }
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
@@ -990,6 +991,7 @@ namespace SpatialTheater
             if (placeTest) StartCoroutine(PlacementTestRoutine());
             if (placeVerify) StartCoroutine(PlacementVerifyRoutine());
             if (ambiTest) StartCoroutine(AmbiTestRoutine());
+            if (trackTest) { trackTest = false; StartCoroutine(AudioTrackTestRoutine()); }
             if (settingsTest) StartCoroutine(SettingsTestRoutine());
             if (bassTest) StartCoroutine(BassTestRoutine());
             if (enterPlaceOnLoad) StartCoroutine(EnterPlacementSoon());
@@ -1064,6 +1066,21 @@ namespace SpatialTheater
             yield return new WaitForSeconds(0.5f);
             Debug.Log(string.Format("[ST][Ambi][Test] end state={0} time={1:F2} volume={2:F3}",
                 engine.state, engine.CurrentTime, engine.ambiSrc != null ? engine.ambiSrc.volume : -1f));
+        }
+
+        IEnumerator AudioTrackTestRoutine()
+        {
+            yield return new WaitForSeconds(4f);
+            Debug.Log(string.Format("[ST][TrackTest] begin selected={0} file={1} state={2} time={3:F2}",
+                audioTrack, Path.GetFileName(lastPath ?? "?"), engine.state, engine.CurrentTime));
+            CycleAudioTrack();
+            yield return new WaitForSeconds(4f);
+            Debug.Log(string.Format("[ST][TrackTest] after cycle 1 selected={0} state={1} time={2:F2}",
+                audioTrack, engine.state, engine.CurrentTime));
+            CycleAudioTrack();
+            yield return new WaitForSeconds(3f);
+            Debug.Log(string.Format("[ST][TrackTest] after cycle 2 selected={0} state={1} time={2:F2}",
+                audioTrack, engine.state, engine.CurrentTime));
         }
 
         IEnumerator SelfTestRoutine()

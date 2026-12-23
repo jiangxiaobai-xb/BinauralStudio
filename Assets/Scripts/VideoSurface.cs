@@ -158,7 +158,6 @@ namespace SpatialTheater
 
                 vlcMp = vlc.MediaPlayer;
                 if (vlcMp == null) throw new Exception("VLC MediaPlayer is null after Awake");
-                vlcMp.EndReached += OnVlcEndReached;
                 vlcMp.EncounteredError += OnVlcEncounteredError;
                 vlc.OnTextureResized += OnVlcTextureResized;
 
@@ -179,12 +178,6 @@ namespace SpatialTheater
             }
         }
 
-        void OnVlcEndReached(object sender, EventArgs e)
-        {
-            // libvlc thread — do not touch Unity objects here
-            vlcEndedFlag = true;
-        }
-
         void OnVlcEncounteredError(object sender, EventArgs e)
         {
             vlcErrorFlag = true;
@@ -194,13 +187,21 @@ namespace SpatialTheater
         void OnVlcTextureResized(RenderTexture rt)
         {
             // main thread (invoked from VLCMediaPlayer.Update)
-            if (useVlc && ScreenMaterial != null && rt != null) ScreenMaterial.mainTexture = rt;
+            if (useVlc && ScreenMaterial != null && rt != null)
+            {
+                ScreenMaterial.mainTexture = rt;
+                Debug.Log("[ST][Video] texture resized -> " + rt.width + "x" + rt.height);
+            }
         }
 
         /// <summary>Called from Update: moves VLC native flags into the public state, on the main thread.</summary>
         void Update()
         {
             if (!useVlc) return;
+
+            // LibVLCSharp here has no EndReached event; derive end-of-media from the state.
+            if (!vlcEndedFlag && IsPrepared && !Ended && vlcMp != null && vlcMp.State == VLCState.Stopped)
+                vlcEndedFlag = true;
 
             if (vlcEndedFlag)
             {
@@ -221,7 +222,7 @@ namespace SpatialTheater
 
             if (!IsPrepared)
             {
-                bool ready = vlcMp != null && (vlcMp.Length > 0 || vlcMp.IsPlaying);
+                bool ready = vlcMp != null && Length > 0.01;
                 if (ready)
                 {
                     IsPrepared = true;
@@ -235,7 +236,7 @@ namespace SpatialTheater
                         Debug.Log("[ST][Video] Play() (deferred) at t=" + Time.ToString("F2"));
                     }
                 }
-                else if (Opened && vlcOpenTime > 0f && Time.unscaledTime - vlcOpenTime > 15f)
+                else if (Opened && vlcOpenTime > 0f && UnityEngine.Time.unscaledTime - vlcOpenTime > 15f)
                 {
                     vlcOpenTime = 0f;
                     LastError = "vlc open timeout";
@@ -247,7 +248,11 @@ namespace SpatialTheater
             if (ScreenMaterial != null && vlc != null)
             {
                 RenderTexture rt = vlc.OutputTexture;
-                if (rt != null && ScreenMaterial.mainTexture != rt) ScreenMaterial.mainTexture = rt;
+                if (rt != null && ScreenMaterial.mainTexture != rt)
+                {
+                    ScreenMaterial.mainTexture = rt;
+                    Debug.Log("[ST][Video] OutputTexture -> " + rt.width + "x" + rt.height);
+                }
             }
         }
 
@@ -294,7 +299,7 @@ namespace SpatialTheater
                 {
                     // start paused: playback is driven by the audio clock (see TheaterBootstrap.Update)
                     vlc.Open(path, ":start-paused");
-                    vlcOpenTime = Time.unscaledTime;
+                    vlcOpenTime = UnityEngine.Time.unscaledTime;
                     Debug.Log("[ST][Video] Open -> " + path + " (vlc, paused)");
                     return true;
                 }
