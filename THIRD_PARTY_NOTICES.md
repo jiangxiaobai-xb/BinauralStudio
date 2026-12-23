@@ -2,7 +2,9 @@
 
 SpatialTheater's own source code is licensed under the MIT License (see `LICENSE`).
 The prebuilt Windows package (`SpatialTheater_v*_win64.zip`) additionally bundles
-third-party components, which remain under their own licenses:
+third-party components, which remain under their own licenses. The prebuilt package
+includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater) and
+`GPL_SOURCE_OFFER.md`:
 
 ## FFmpeg (ffmpeg.exe / ffprobe.exe)
 
@@ -12,9 +14,11 @@ third-party components, which remain under their own licenses:
   `--enable-gpl`. Source code: <https://ffmpeg.org/download.html> /
   <https://git.ffmpeg.org/ffmpeg.git> (tag `n8.1.4` or the commit shown by `ffmpeg -version`).
 - **Provenance**: build string `n8.1.4-43-gfc652537fd-20261220` (see `ffmpeg -version`).
-- Because the release archive includes these GPLv3 binaries, **the release archive as a
-  whole is distributed under GPLv3** with respect to FFmpeg. If you redistribute the
-  archive, keep this notice and the FFmpeg license/source offer.
+- FFmpeg is a standalone executable aggregated with SpatialTheater and invoked via
+  `Process.Start`; it is **not linked into** SpatialTheater. SpatialTheater itself remains
+  under the MIT License. FFmpeg's own GPLv3 obligations are fulfilled by shipping
+  `LICENSES/GPLv3.txt`, the corresponding source archive in the same release, and the
+  written offer in `GPL_SOURCE_OFFER.md`. If you redistribute the archive, keep these files.
 - The source repository does **not** contain the FFmpeg binaries; you may supply any
   FFmpeg build yourself (GPL or LGPL) when building from source.
 
@@ -26,8 +30,10 @@ third-party components, which remain under their own licenses:
   (release `v0.18.0`, <https://github.com/blast1see/oadec/releases/tag/v0.18.0>).
 - **Provenance**: official GitHub release asset `oadec-v0.18.0-windows-x64.zip`.
 - Invoked as a separate process for Atmos files; not linked into SpatialTheater's own code.
-- Because the release archive includes this GPLv3 binary (alongside FFmpeg), **the release
-  archive as a whole is distributed under GPLv3** with respect to these components.
+- oadec is a standalone executable aggregated with SpatialTheater and invoked as a separate
+  process; it is **not linked into** SpatialTheater's own code. SpatialTheater itself remains
+  under the MIT License. oadec's GPLv3 obligations are fulfilled by `LICENSES/GPLv3.txt`,
+  the corresponding source archive in the same release, and `GPL_SOURCE_OFFER.md`.
 
 ## Steam Audio Unity plugin
 
@@ -36,7 +42,19 @@ third-party components, which remain under their own licenses:
 - **License**: Apache License 2.0 — <https://www.apache.org/licenses/LICENSE-2.0>
 - **Copyright**: Valve Corporation. Project: <https://github.com/ValveSoftware/steam-audio>
 - Redistributions of the prebuilt package must retain this notice and the Apache-2.0
-  license text (https://github.com/ValveSoftware/steam-audio/blob/master/LICENSE).
+  license text (`LICENSES/Apache-2.0.txt`, also at
+  https://github.com/ValveSoftware/steam-audio/blob/master/LICENSE.md).
+- Bundled runtime libraries include `phonon.dll`, `audioplugin_phonon.dll`,
+  `SteamAudioUnity.dll` and AMD TrueAudio Next (`TrueAudioNext.dll`), redistributed as part
+  of the Steam Audio Unity plugin.
+
+## Ultra-Water ocean shader (OceanFFT.compute)
+
+- **What**: `Assets/Resources/OceanFFT.compute` is a port of the FFT ocean simulation from
+  IanCadle/Ultra-Water (`OceanSim.js`), used for the optional ocean scene.
+- **License**: MIT — Copyright (c) 2026 Humpalumps.
+- Full license text: `LICENSES/MIT-UltraWater.txt` (also included in the prebuilt package).
+- Upstream: <https://github.com/IanCadle/Ultra-Water>
 
 ## Unity
 

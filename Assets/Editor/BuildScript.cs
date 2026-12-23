@@ -15,6 +15,35 @@ namespace SpatialTheater.EditorTools
         public const string OutputDir = "Build";
         public const string ExeName = "SpatialTheater.exe";
 
+        static void CopyComplianceFiles(string outDir)
+        {
+            // v41.9: ship license texts, third-party notices and the GPL source offer with the player
+            string proj = Path.GetDirectoryName(Application.dataPath);
+            string[] files = { "LICENSE", "THIRD_PARTY_NOTICES.md", "GPL_SOURCE_OFFER.md" };
+            foreach (string f in files)
+            {
+                string src = Path.Combine(proj, f);
+                if (File.Exists(src)) File.Copy(src, Path.Combine(outDir, f), true);
+                else Debug.LogWarning("[ST][Editor] compliance file missing: " + src);
+            }
+            string manual = Path.Combine(proj, "使用说明.md");
+            if (File.Exists(manual))
+            {
+                File.Copy(manual, Path.Combine(outDir, "使用说明.md"), true);
+                File.Copy(manual, Path.Combine(outDir, "使用说明.txt"), true);
+            }
+            string licDir = Path.Combine(proj, "LICENSES");
+            string outLic = Path.Combine(outDir, "LICENSES");
+            if (Directory.Exists(licDir))
+            {
+                Directory.CreateDirectory(outLic);
+                foreach (string f in Directory.GetFiles(licDir))
+                    File.Copy(f, Path.Combine(outLic, Path.GetFileName(f)), true);
+            }
+            else Debug.LogWarning("[ST][Editor] LICENSES directory missing: " + licDir);
+            Debug.Log("[ST][Editor] compliance files copied to " + outDir);
+        }
+
         public static void BuildWindows()
         {
             try
@@ -63,6 +92,7 @@ namespace SpatialTheater.EditorTools
                     EditorApplication.Exit(1);
                     return;
                 }
+                CopyComplianceFiles(outDir);
                 Debug.Log("[ST][Editor] BUILD OK -> " + exePath);
             }
             catch (Exception e)
