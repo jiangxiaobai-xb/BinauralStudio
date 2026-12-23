@@ -29,7 +29,7 @@ namespace SpatialTheater
         const string CacheVersion = "v4-pcmf32";
         public const int SampleRate = 48000;
         /// <summary>Default disk budget for decoded PCM caches (oldest entries are evicted beyond this).</summary>
-        public const long CacheQuotaBytes = 6L * 1024 * 1024 * 1024;
+        public const long CacheQuotaBytes = 16L * 1024 * 1024 * 1024;
 
         public static string CacheRoot
         {
@@ -65,10 +65,14 @@ namespace SpatialTheater
                 }
                 if (total <= quotaBytes) return;
                 entries.Sort((a, b) => a.Key.LastWriteTimeUtc.CompareTo(b.Key.LastWriteTimeUtc)); // oldest first (evict LRU)
+                // v41: never evict the most recently used entry (e.g. the last movie played),
+                // otherwise a single >quota movie cache was wiped on every startup.
+                string newest = entries.Count > 0 ? entries[entries.Count - 1].Key.FullName : null;
                 for (int i = 0; i < entries.Count && total > quotaBytes; i++)
                 {
                     var d = entries[i].Key;
                     long sz = entries[i].Value;
+                    if (newest != null && string.Equals(d.FullName, newest, StringComparison.OrdinalIgnoreCase)) continue;
                     try { d.Delete(true); total -= sz; }
                     catch { }
                 }

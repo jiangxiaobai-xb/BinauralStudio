@@ -50,6 +50,11 @@ namespace SpatialTheater
         AdmTrack[] admTracks;
         float admLogTime = -10f;
         int admLogCount;
+        public PcmStore store;             // v41: progressive segmented PCM source (null = legacy full files)
+        bool seekPending;
+        float seekPendingT;
+        bool seekPendingPlay;
+        float hintTimer;
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
         public bool bassEnabled = false;
@@ -261,6 +266,8 @@ namespace SpatialTheater
             voices.Clear();
             admTracks = null;
             hasObjectVoices = false;
+            if (store != null) { store.Dispose(); store = null; }
+            seekPending = false;
             ambisonicMode = false;
             ambiOrder = 0;
             ambiChannels = 0;
@@ -270,10 +277,11 @@ namespace SpatialTheater
         }
 
         /// <summary>Create streamed clips + AudioSources + processors. Settings are applied per channel.</summary>
-        public void BuildVoices(ChannelInfo[] channels, string[] pcmPaths, int samples)
+        public void BuildVoices(ChannelInfo[] channels, string[] pcmPaths, int samples, PcmStore pcmStore = null)
         {
             ClearVoices();
             Instance = this;
+            store = pcmStore;
             totalSamples = samples;
             duration = samples / (float)Decoder.SampleRate;
 
@@ -341,7 +349,9 @@ namespace SpatialTheater
                     db = Mathf.Clamp(st.channelDb[i], MinDbFor(ci.isLfe), MaxDbFor(ci.isLfe)),
                     muted = st.channelMute[i],
                     userDelayMs = Mathf.Clamp(st.channelDelayMs[i], -100f, 100f),
-                    pcm = new StreamingPcm(pcmPaths[i], samples, 0),
+                    pcm = pcmStore != null
+                        ? new StreamingPcm(pcmStore, i, samples, 0)
+                        : new StreamingPcm(pcmPaths[i], samples, 0),
                 };
                 voices.Add(v);
                 Debug.Log(string.Format(
@@ -923,6 +933,15 @@ namespace SpatialTheater
         {
             if (!HasAny) return;
             if (state == State.Playing) return;
+            if (store != null && !store.ReadyAt((long)(playhead * 48000f) + 2400))
+            {
+                seekPending = true;
+                seekPendingT = playhead;
+                seekPendingPlay = true;
+                store.Ensure((long)(playhead * 48000f));
+                Debug.Log("[ST][Pcm] play waiting segment at " + playhead.ToString("F2") + "s");
+                return;
+            }
             if (state == State.Paused)
             {
                 SetPlayheadInternal(playhead);
@@ -980,6 +999,19 @@ namespace SpatialTheater
             float before = CurrentTime;
             t = Mathf.Clamp(t, 0f, Mathf.Max(0f, duration - 0.05f));
             bool wasPlaying = state == State.Playing;
+            if (store != null && !store.ReadyAt((long)(t * 48000f)))
+            {
+                if (wasPlaying) StopSources();
+                playhead = t;
+                if (state == State.Playing) state = State.Ready;
+                seekPending = true;
+                seekPendingT = t;
+                seekPendingPlay = wasPlaying;
+                store.Ensure((long)(t * 48000f));
+                Debug.Log(string.Format("[ST][Pcm] seek {0:F2}s waiting segment {1} (playing={2})",
+                    t, (long)(t * 48000f) / PcmStore.SegSamples, wasPlaying));
+                return;
+            }
             if (wasPlaying) StopSources();
             SetPlayheadInternal(t);
             if (wasPlaying)
@@ -1033,9 +1065,46 @@ namespace SpatialTheater
 
         void Update()
         {
+            if (seekPending)
+            {
+                long ps = (long)(seekPendingT * 48000f);
+                if (store == null || store.ReadyAt(ps))
+                {
+                    bool pl = seekPendingPlay;
+                    float tt = seekPendingT;
+                    seekPending = false;
+                    seekPendingPlay = false;
+                    SeekTo(tt);
+                    if (pl) Play();
+                    Debug.Log(string.Format("[ST][Pcm] segment ready -> resume t={0:F2}s play={1}", tt, pl));
+                }
+                return;
+            }
             if (state != State.Playing || !HasAny) return;
 
             float t = CurrentTime;
+            if (store != null)
+            {
+                long samp = (long)(t * 48000f);
+                hintTimer -= Time.unscaledDeltaTime;
+                if (hintTimer <= 0f)
+                {
+                    hintTimer = 0.4f;
+                    store.Hint(samp);
+                }
+                if (!store.ReadyAt(samp + 2400))
+                {
+                    seekPending = true;
+                    seekPendingT = t;
+                    seekPendingPlay = true;
+                    StopSources();
+                    state = State.Ready;
+                    playhead = t;
+                    store.Ensure(samp);
+                    Debug.LogWarning(string.Format("[ST][Pcm] underrun at {0:F2}s -> wait segment {1}", t, samp / PcmStore.SegSamples));
+                    return;
+                }
+            }
             if (AudioSettings.dspTime >= scheduledDsp && t >= duration - 0.0005f)
             {
                 StopSources();

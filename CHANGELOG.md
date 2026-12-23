@@ -1,5 +1,12 @@
 # Changelog
 
+## v41.0 — Progressive (segmented) audio loading
+- Opening a movie no longer waits for the whole soundtrack to be decoded: the source is decoded on demand in 15-second segments (`PcmStore`), starting playback as soon as segment 0 is ready (seconds instead of scanning the whole 30 GB mkv container).
+- Background worker decodes the current segment + 2 ahead via ffmpeg input seeking (`-ss/-t` + channelsplit); seeking to an undecoded position just decodes that one segment, pauses briefly and resumes at the target time (with underrun protection).
+- Segments are cached per file under `%TEMP%/SpatialTheater/<hash>/seg/<k>/` and reused across runs. Legacy full-file caches still load via the old fast path.
+- Decoded-PCM cache quota raised 6 GB → 16 GB and the most recently used entry is now always protected from LRU eviction (previously a >6 GB movie cache was deleted on every startup, forcing a full re-decode each time).
+- CLI self-test: `-stprogseek` (seek to 45 s while progressive).
+
 ## v40.9 — One-click Atmos playback (ffmpeg + oadec -> ADM)
 - Dolby Atmos streams are detected from ffprobe's stream profile (`Dolby Digital Plus + Dolby Atmos`, `Dolby TrueHD + Dolby Atmos`).
 - Opening such a file (e.g. a WEB-DL mkv with E-AC-3 JOC) now automatically: strips the selected audio stream with ffmpeg (`-c copy`, raw `.eac3`/`.thd`), runs `oadec.exe decode --format adm -p 3`, parses the resulting ADM BWF and plays it with the v40.8 object-trajectory engine. No manual pre-conversion needed.

@@ -23,7 +23,7 @@ namespace SpatialTheater
         public ScreenSurface screen;
         public LyricsView lyrics;
         public OceanScene oceanScene;
-        bool placeTest, placeVerify, ambiTest, trackTest;
+        bool placeTest, placeVerify, ambiTest, trackTest, progSeekTest;
         public PlacementController placer;
 
         public bool busy;
@@ -267,6 +267,7 @@ namespace SpatialTheater
                 if (a == "-stplaceverify") { placeVerify = true; continue; }
                 if (a == "-stambitest") { ambiTest = true; continue; }
                 if (a == "-sttracktest") { trackTest = true; continue; }
+                if (a == "-stprogseek") { progSeekTest = true; continue; }
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
@@ -889,50 +890,114 @@ namespace SpatialTheater
             }
 
             // ---- decode (ffmpeg channelsplit -> raw PCM per channel) on a worker thread
-            statusLine = "解码中…  (ESC 取消)";
             DecodeResult dr = null;
             float dp = 0f;
             float measuredGainDb = 0f;
-            Task dec = Task.Run(delegate
+            PcmStore pcmStore = null;
+
+            // v41: progressive segmented decode — start playing after the first 15 s segment
+            // is ready (seconds instead of decoding the whole movie / reading the whole container)
+            bool wantProgressive = decodeInfo.adm == null && !info.ambisonic &&
+                                   !SettingsStore.Current.forceAllChannels &&
+                                   decodeInfo.duration > 0.1f && decodeInfo.channels > 0;
+            if (wantProgressive)
             {
-                dr = Decoder.Decode(decodeInfo, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
-                if (dr != null && dr.ok && !info.ambisonic) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
-            });
-            while (!dec.IsCompleted)
-            {
-                progress = Mathf.Clamp01(dp);
-                statusLine = "解码中 " + Mathf.RoundToInt(progress * 100f) + "%  (ESC 取消 / 换文件)";
-                yield return null;
+                string cDir; string[] cPaths; int cSamples;
+                if (Decoder.TryGetCache(decodeInfo, out cDir, out cPaths, out cSamples)) wantProgressive = false;
             }
-            if (dec.IsFaulted || dr == null)
+            if (wantProgressive)
             {
+                statusLine = "解码中 (渐进)…";
+                PcmStore ps = null;
+                Task pinit = Task.Run(delegate { ps = new PcmStore(decodeInfo); });
+                while (!pinit.IsCompleted) yield return null;
+                if (ps != null)
+                {
+                    ps.Ensure(0);
+                    while (!ps.ReadyAt(0) && string.IsNullOrEmpty(ps.error) && !cancelDecode)
+                    {
+                        statusLine = "解码开头…";
+                        yield return null;
+                    }
+                }
                 if (cancelDecode)
                 {
-                    Debug.Log("[ST][Decode] canceled (exception path)");
+                    if (ps != null) ps.Dispose();
+                    Debug.Log("[ST][Decode] canceled (progressive init); pending=" + (pendingPath ?? "(none)"));
                     cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
-                    string nx0 = pendingPath; pendingPath = null;
-                    if (!string.IsNullOrEmpty(nx0)) StartCoroutine(LoadRoutine(nx0, false));
+                    string nx = pendingPath; pendingPath = null;
+                    if (!string.IsNullOrEmpty(nx)) StartCoroutine(LoadRoutine(nx, false));
                     yield break;
                 }
-                Fail("解码异常: " + (dec.Exception != null ? dec.Exception.GetBaseException().Message : "unknown"));
-                yield break;
+                if (ps != null && string.IsNullOrEmpty(ps.error) && ps.ReadyAt(0))
+                {
+                    pcmStore = ps;
+                    dr = new DecodeResult
+                    {
+                        ok = true,
+                        pcmPaths = ps.SegmentPaths(0),
+                        totalSamples = (int)Math.Min((long)int.MaxValue, ps.totalSamples),
+                        dir = ps.dir,
+                        fromCache = false,
+                    };
+                    measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
+                    Debug.Log(string.Format(
+                        "[ST][Decode] progressive start: channels={0} totalSamples={1} ({2:F1}s) seg={3}s segments={4} dir={5} loudnessSeg0={6:+0.0;-0.0}dB",
+                        decodeInfo.channels, dr.totalSamples, dr.totalSamples / 48000f, PcmStore.SegSeconds,
+                        ps.segCount, ps.dir, measuredGainDb));
+                }
+                else
+                {
+                    Debug.LogWarning("[ST][Decode] progressive init failed (" +
+                        (ps != null ? (ps.error ?? "unknown") : "ctor null") + ") -> fall back to full decode");
+                    if (ps != null) ps.Dispose();
+                }
             }
-            if (dr.canceled || cancelDecode)
+
+            if (dr == null)
             {
-                Debug.Log("[ST][Decode] canceled by user; pending=" + (pendingPath ?? "(none)"));
-                cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
-                string nx = pendingPath; pendingPath = null;
-                if (!string.IsNullOrEmpty(nx)) StartCoroutine(LoadRoutine(nx, false));
-                yield break;
+                statusLine = "解码中…  (ESC 取消)";
+                Task dec = Task.Run(delegate
+                {
+                    dr = Decoder.Decode(decodeInfo, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
+                    if (dr != null && dr.ok && !info.ambisonic) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
+                });
+                while (!dec.IsCompleted)
+                {
+                    progress = Mathf.Clamp01(dp);
+                    statusLine = "解码中 " + Mathf.RoundToInt(progress * 100f) + "%  (ESC 取消 / 换文件)";
+                    yield return null;
+                }
+                if (dec.IsFaulted || dr == null)
+                {
+                    if (cancelDecode)
+                    {
+                        Debug.Log("[ST][Decode] canceled (exception path)");
+                        cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
+                        string nx0 = pendingPath; pendingPath = null;
+                        if (!string.IsNullOrEmpty(nx0)) StartCoroutine(LoadRoutine(nx0, false));
+                        yield break;
+                    }
+                    Fail("解码异常: " + (dec.Exception != null ? dec.Exception.GetBaseException().Message : "unknown"));
+                    yield break;
+                }
+                if (dr.canceled || cancelDecode)
+                {
+                    Debug.Log("[ST][Decode] canceled by user; pending=" + (pendingPath ?? "(none)"));
+                    cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
+                    string nx = pendingPath; pendingPath = null;
+                    if (!string.IsNullOrEmpty(nx)) StartCoroutine(LoadRoutine(nx, false));
+                    yield break;
+                }
+                if (!dr.ok)
+                {
+                    Fail(dr.error);
+                    yield break;
+                }
+                progress = 1f;
+                Debug.Log(string.Format("[ST][Decode] ok cacheHit={0} channels={1} totalSamples={2} ({3:F1}s) mode=pcm-stream dir={4}",
+                    dr.fromCache, dr.pcmPaths.Length, dr.totalSamples, dr.totalSamples / 48000f, dr.dir));
             }
-            if (!dr.ok)
-            {
-                Fail(dr.error);
-                yield break;
-            }
-            progress = 1f;
-            Debug.Log(string.Format("[ST][Decode] ok cacheHit={0} channels={1} totalSamples={2} ({3:F1}s) mode=pcm-stream dir={4}",
-                dr.fromCache, dr.pcmPaths.Length, dr.totalSamples, dr.totalSamples / 48000f, dr.dir));
 
             // ---- wire up streamed voices (no full-file AudioClip in memory)
             statusLine = "准备流式播放…";
@@ -990,7 +1055,8 @@ namespace SpatialTheater
                     channels = new List<ChannelInfo>(ec);
                     pcmPaths = ep;
                 }
-                engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
+                engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples, pcmStore);
+                pcmStore = null; // ownership transferred to engine (disposed on next ClearVoices)
                 if (decodeInfo.adm != null) engine.AttachAdm(decodeInfo.adm);
                 bool ln = SettingsStore.Current.loudnessNormalize;
                 engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
@@ -1067,6 +1133,7 @@ namespace SpatialTheater
             if (trackTest) { trackTest = false; StartCoroutine(AudioTrackTestRoutine()); }
             if (settingsTest) StartCoroutine(SettingsTestRoutine());
             if (bassTest) StartCoroutine(BassTestRoutine());
+            if (progSeekTest) StartCoroutine(ProgSeekTestRoutine());
             if (enterPlaceOnLoad) StartCoroutine(EnterPlacementSoon());
             if (!string.IsNullOrEmpty(pendingPath))
             {
@@ -1294,6 +1361,19 @@ namespace SpatialTheater
             yield return new WaitForSeconds(0.5f);
             engine.LogLevels("settings-test");
             Debug.Log("[ST][SettingsTest] end");
+        }
+
+        /// <summary>-stprogseek: test progressive seek to a not-yet-decoded segment.</summary>
+        IEnumerator ProgSeekTestRoutine()
+        {
+            yield return new WaitForSeconds(3f);
+            Debug.Log(string.Format("[ST][Pcm][Test] before seek t={0:F2}s store={1}", engine.CurrentTime, engine.store != null));
+            engine.SeekTo(45f);
+            yield return new WaitForSeconds(2f);
+            Debug.Log(string.Format("[ST][Pcm][Test] +2s t={0:F2}s state={1}", engine.CurrentTime, engine.state));
+            yield return new WaitForSeconds(5f);
+            engine.LogLevels("progseek-test");
+            Debug.Log(string.Format("[ST][Pcm][Test] +7s t={0:F2}s state={1}", engine.CurrentTime, engine.state));
         }
 
         /// <summary>-stbasstest: compare LFE RMS with bass management OFF / ON (needs a low-frequency test file).</summary>

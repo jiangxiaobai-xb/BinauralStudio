@@ -15,6 +15,8 @@ namespace SpatialTheater
         public const int SampleRate = 48000;
         public readonly int totalSamples;
         public readonly string path;
+        readonly PcmStore store;          // v41: progressive segmented source (null = single file)
+        readonly int storeChannel;
         public int delaySamples;          // mutable at runtime (calibration trim)
 
         readonly object gate = new object();
@@ -28,6 +30,15 @@ namespace SpatialTheater
         public StreamingPcm(string path, int totalSamples, int delaySamples)
         {
             this.path = path;
+            this.totalSamples = totalSamples;
+            this.delaySamples = delaySamples;
+        }
+
+        public StreamingPcm(PcmStore store, int channel, int totalSamples, int delaySamples)
+        {
+            this.store = store;
+            this.storeChannel = channel;
+            this.path = "seg:" + channel;
             this.totalSamples = totalSamples;
             this.delaySamples = delaySamples;
         }
@@ -63,6 +74,39 @@ namespace SpatialTheater
 
         void OnRead(float[] data)
         {
+            if (store != null)
+            {
+                lock (gate)
+                {
+                    readCalls++;
+                    int n = data.Length;
+                    int written = 0;
+                    if (contentPos < 0)
+                    {
+                        int zeros = (int)Math.Min((long)n, -contentPos);
+                        for (int i = 0; i < zeros; i++) data[i] = 0f;
+                        contentPos += zeros;
+                        written = zeros;
+                    }
+                    int need = n - written;
+                    if (need > 0)
+                    {
+                        long remain = totalSamples - contentPos;
+                        int ask = (int)Math.Max(0L, Math.Min((long)need, remain));
+                        if (ask > 0)
+                        {
+                            int got = store.Read(storeChannel, contentPos, data, written, ask);
+                            contentPos += got;
+                        }
+                        for (int i = written + ask; i < n; i++) data[i] = 0f;
+                        if (ask < need) contentPos = totalSamples; // past end
+                    }
+                    double sum = 0;
+                    for (int i = 0; i < n; i++) sum += data[i] * data[i];
+                    lastRms = (float)Math.Sqrt(sum / Math.Max(1, n));
+                }
+                return;
+            }
             lock (gate)
             {
                 readCalls++;

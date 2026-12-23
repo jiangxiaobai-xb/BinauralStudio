@@ -14,7 +14,7 @@ Windows / VR spatial-audio theater built with Unity 2022.3.
 - Remappable keyboard shortcuts (33 actions, saved to `keybindings.cfg`), Apple-style UI with eased micro-animations.
 - Desktop (mouse-look) and VR modes.
 
-> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics use the unofficial `music.163.com` endpoint; decoded PCM is cached under `%TEMP%\SpatialTheater` (6 GB LRU quota). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms.
+> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics use the unofficial `music.163.com` endpoint; audio is decoded progressively in 15 s segments and cached under `%TEMP%\SpatialTheater` (16 GB LRU quota, most recent entry protected). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms.
 
 ## Run
 
