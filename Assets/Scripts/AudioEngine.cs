@@ -814,17 +814,22 @@ namespace SpatialTheater
         public void ResetSpeakerPositions()
         {
             int changed = 0;
+            int skippedObjects = 0;
             for (int i = 0; i < voices.Count; i++)
             {
                 Voice v = voices[i];
+                // v41.7c: ADM object voices are animated from their keyframes, not fixed layout
+                // positions — leave them alone (otherwise reset teleports them to a default spot).
+                if (v.isObject) { skippedObjects++; continue; }
                 Vector3 def = ChannelLayout.PositionOf(v.info.name);
                 if (Vector3.Distance(def, v.info.position) > 0.0001f) changed++;
                 v.info.position = def;
             }
             if (voices.Count > 0)
             {
+                if (hasObjectVoices) UpdateObjectPositions(CurrentTime);
                 ApplyRangeScale(false);
-                Debug.Log(string.Format("[ST][Place] defaults restored: changed={0} speakers={1}", changed, voices.Count));
+                Debug.Log(string.Format("[ST][Place] defaults restored: changed={0} speakers={1} objectsKept={2}", changed, voices.Count, skippedObjects));
             }
         }
 
@@ -1069,7 +1074,7 @@ namespace SpatialTheater
                 return;
             }
             if (voices.Count == 0) return;
-            if (hasObjectVoices && !followCamera)
+            if (hasObjectVoices)
             {
                 UpdateObjectPositions(CurrentTime);
             }
