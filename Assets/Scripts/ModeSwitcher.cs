@@ -22,7 +22,7 @@ namespace SpatialTheater
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.V)) Toggle();
+            if (KeyBindings.Down("vrMode")) Toggle();
 
             // controller menu button (polled, edge-triggered)
             bool menu = ReadMenuButton();

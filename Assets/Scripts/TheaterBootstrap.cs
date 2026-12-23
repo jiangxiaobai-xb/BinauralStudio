@@ -930,6 +930,7 @@ namespace SpatialTheater
                 {
                     RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
                 }
+                SpeakerPlacement.ApplyRotations(engine);
                 engine.fileName = Path.GetFileName(path);
                 engine.ApplyAllVolumes();
                 ui.RebuildRows();
@@ -1024,6 +1025,20 @@ namespace SpatialTheater
             Debug.Log(string.Format("[ST][Place][Test] simulated drag ch0 {0} base=({1:F2},{2:F2},{3:F2}) world=({4:F2},{5:F2},{6:F2}) autoDelay={7:F2}ms saved={8}",
                 v.info.name, basePos.x, basePos.y, basePos.z, v.scaledPos.x, v.scaledPos.y, v.scaledPos.z,
                 v.autoDelayMs, SettingsStore.Current.channelPosNames.Length));
+            // v40.2 gizmo + rotation smoke test (no real mouse needed)
+            placer.selectedIndex = 0;
+            placer.ToggleGizmo();
+            Debug.Log("[ST][Place][Test] gizmoOn=" + placer.gizmoOn);
+            var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+            if (vis != null) vis.yawOffset = 30f;
+            SpeakerPlacement.SaveRot(v.info.name, 30f);
+            SettingsStore.Save(true);
+            float savedYaw;
+            bool rotOk = SpeakerPlacement.TryGetRot(v.info.name, out savedYaw);
+            Debug.Log(string.Format("[ST][Place][Test] yaw saved={0} ok={1} restored={2:F1}",
+                savedYaw, rotOk, SettingsStore.Current.channelRotY.Length > 0 ? SettingsStore.Current.channelRotY[0] : -999f));
+            placer.ToggleGizmo();
+            Debug.Log("[ST][Place][Test] gizmoOff=" + (!placer.gizmoOn));
             yield return new WaitForSeconds(0.3f);
             placer.Exit();
             Debug.Log(string.Format("[ST][Place][Test] end active={0} cursor={1} savedOverrides={2}",

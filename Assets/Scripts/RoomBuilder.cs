@@ -241,6 +241,7 @@ namespace SpatialTheater
     public class SpeakerVisual : MonoBehaviour
     {
         public bool Visible = true;
+        public float yawOffset = 0f;   // v40.2: placement gizmo yaw adjustment (degrees)
         Quaternion homeRot;
         bool homeCaptured;
 
@@ -268,11 +269,11 @@ namespace SpatialTheater
                 to.y = 0f;
                 if (to.sqrMagnitude > 0.0001f)
                 {
-                    transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
+                    transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up) * Quaternion.Euler(0f, yawOffset, 0f);
                     return;
                 }
             }
-            transform.rotation = homeRot;
+            transform.rotation = homeRot * Quaternion.Euler(0f, yawOffset, 0f);
         }
     }
 

@@ -46,6 +46,13 @@ namespace SpatialTheater
         public TheaterBootstrap controller;
         public PlacementController placer;
 
+        // ---- v40.2 key binding UI
+        RectTransform keyOverlay;
+        Text keyStatusText;
+        string captureAction = null;
+        readonly List<Text> keyBtnTexts = new List<Text>();
+        readonly List<string> keyBtnIds = new List<string>();
+
         Canvas mixerCanvas;
         Canvas browserCanvas;
         Image mixBg;
@@ -174,6 +181,7 @@ namespace SpatialTheater
             engine = eng;
             controller = ctl;
             BuildMixer();
+            BuildKeyOverlay();
             BuildBrowser();
             BuildCrossoverPanel();
             BuildEqPanel();
@@ -340,7 +348,8 @@ namespace SpatialTheater
             UiKit.Label(sc, "OutLabel", "输出  OUTPUT", 15, 16, 192, 140, 36, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
             var ob = UiKit.Button(sc, "OutputMode", "双耳 BINAURAL", 13, 158, 192, 168, 32, OnOutputModeClicked);
             outputBtnText = ob.transform.Find("Label").GetComponent<Text>();
-            outputInfoText = UiKit.Label(sc, "OutInfo", "", 12, 338, 192, 600, 36, UiKit.TextDim, TextAnchor.MiddleLeft);
+            outputInfoText = UiKit.Label(sc, "OutInfo", "", 12, 338, 192, 380, 36, UiKit.TextDim, TextAnchor.MiddleLeft);
+            UiKit.Button(sc, "KeysBtn", "按键设置…", 13, 748, 192, 196, 32, OnKeysClicked);
 
             // ---- BASS card
             bassCard = UiKit.Rounded(mixRoot, "BassCard", Pad, 0, 960, BassH, 18, UiKit.CardBg).rectTransform;
@@ -356,6 +365,7 @@ namespace SpatialTheater
             hintText = UiKit.Label(mixRoot, "Hint", HintKeys, 12, Pad, 0, 740, 18, UiKit.TextDim);
             modeText = UiKit.Label(mixRoot, "Mode", "模式: 桌面", 12, 780, 0, 200, 18, UiKit.TextFaint, TextAnchor.MiddleRight);
             hintText2 = UiKit.Label(mixRoot, "Hint2", HintKeys2, 12, Pad, 0, 960, 18, UiKit.TextFaint);
+            RefreshHintTexts();
 
             statusBig = UiKit.Label(mixRoot, "StatusBig", "", 28, 0, 420, 1000, 70, UiKit.TextMain, TextAnchor.MiddleCenter, false, true);
             statusBig.gameObject.SetActive(false);
@@ -639,6 +649,108 @@ namespace SpatialTheater
             }
         }
 
+        void BuildKeyOverlay()
+        {
+            keyOverlay = UiKit.Rounded(mixRoot, "KeyOverlay", 0, 0, CanvasW, 660, 18, new Color(0.07f, 0.08f, 0.10f, 0.97f)).rectTransform;
+            keyOverlay.GetComponent<Image>().raycastTarget = true;
+            UiKit.Label(keyOverlay, "KTitle", "按键设置  KEY BINDINGS", 14, 18, 8, 360, 26, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(keyOverlay, "KClose", "关闭", 12, CanvasW - 96, 6, 78, 28, OnKeysClicked);
+            UiKit.Button(keyOverlay, "KReset", "恢复默认", 12, CanvasW - 190, 6, 88, 28, OnKeysResetClicked);
+
+            keyBtnTexts.Clear(); keyBtnIds.Clear();
+            const int rowsPerCol = 17;
+            for (int i = 0; i < KeyBindings.Actions.Length; i++)
+            {
+                KeyBindings.ActionDef a = KeyBindings.Actions[i];
+                int col = i / rowsPerCol;
+                int row = i % rowsPerCol;
+                float x = 18f + col * 486f;
+                float y = 46f + row * 30f;
+                UiKit.Label(keyOverlay, "KL" + i, a.label, 12, x, y, 196, 26, UiKit.TextDim, TextAnchor.MiddleLeft);
+                int idx = i;
+                var b = UiKit.Button(keyOverlay, "KB" + i, KeyBindings.NameOf(a.id), 12, x + 198f, y, 260, 26, delegate { BeginCapture(idx); });
+                keyBtnTexts.Add(b.transform.Find("Label").GetComponent<Text>());
+                keyBtnIds.Add(a.id);
+            }
+            keyStatusText = UiKit.Label(keyOverlay, "KStatus", "点击动作旁边的按键按钮，然后按下新按键；ESC 取消。", 12, 18, 596, 940, 26, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            keyOverlay.gameObject.SetActive(false);
+        }
+
+        void OnKeysClicked()
+        {
+            if (keyOverlay == null) return;
+            bool on = !keyOverlay.gameObject.activeSelf;
+            if (!on) { captureAction = null; }
+            keyOverlay.gameObject.SetActive(on);
+            if (on) RefreshKeybindUI();
+            Debug.Log("[ST][Keys] panel " + (on ? "open" : "close"));
+        }
+
+        void OnKeysResetClicked()
+        {
+            KeyBindings.ResetDefaults();
+            captureAction = null;
+            RefreshKeybindUI();
+            if (keyStatusText != null) keyStatusText.text = "已恢复默认按键。";
+        }
+
+        void BeginCapture(int i)
+        {
+            if (i < 0 || i >= keyBtnIds.Count) return;
+            captureAction = keyBtnIds[i];
+            RefreshKeybindUI();
+            string label = "";
+            for (int k = 0; k < KeyBindings.Actions.Length; k++)
+                if (KeyBindings.Actions[k].id == captureAction) { label = KeyBindings.Actions[k].label; break; }
+            if (keyStatusText != null) keyStatusText.text = "等待按键：" + label + " （ESC 取消）";
+        }
+
+        void CancelCapture()
+        {
+            captureAction = null;
+            RefreshKeybindUI();
+            if (keyStatusText != null) keyStatusText.text = "已取消。";
+        }
+
+        static bool capturePressed(out KeyCode kc)
+        {
+            foreach (KeyCode v in Enum.GetValues(typeof(KeyCode)))
+            {
+                if (v >= KeyCode.Mouse0 && v <= KeyCode.Mouse6) continue;
+                if (v == KeyCode.Escape) continue;
+                if (Input.GetKeyDown(v)) { kc = v; return true; }
+            }
+            kc = KeyCode.None;
+            return false;
+        }
+
+        void RefreshHintTexts()
+        {
+            if (hintText != null)
+                hintText.text = string.Format("{0} 播放/暂停 · {1} 重播 · {2}/{3} ±5s · {4}{5} 选通道 · {6}/{7} ±1dB · {8} 主静音",
+                    KeyBindings.NameOf("play"), KeyBindings.NameOf("restart"),
+                    KeyBindings.NameOf("seekBack"), KeyBindings.NameOf("seekFwd"),
+                    KeyBindings.NameOf("prevCh"), KeyBindings.NameOf("nextCh"),
+                    KeyBindings.NameOf("chDown"), KeyBindings.NameOf("chUp"), KeyBindings.NameOf("masterMute"));
+            if (hintText2 != null)
+                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · ESC 鼠标",
+                    KeyBindings.NameOf("hide"), KeyBindings.NameOf("place"), KeyBindings.NameOf("gizmo"),
+                    KeyBindings.NameOf("rangeDown"), KeyBindings.NameOf("rangeUp"),
+                    KeyBindings.NameOf("eqDown"), KeyBindings.NameOf("eqUp"),
+                    KeyBindings.NameOf("browser"), KeyBindings.NameOf("vrMode"));
+        }
+
+        public void RefreshKeybindUI()
+        {
+            RefreshHintTexts();
+            for (int i = 0; i < keyBtnTexts.Count && i < keyBtnIds.Count; i++)
+            {
+                if (keyBtnTexts[i] == null) continue;
+                if (captureAction == keyBtnIds[i]) keyBtnTexts[i].text = "按新键…";
+                else keyBtnTexts[i].text = KeyBindings.NameOf(keyBtnIds[i]);
+            }
+        }
+
         void TogglePanels()
         {
             panelsHidden = !panelsHidden;
@@ -648,6 +760,7 @@ namespace SpatialTheater
             if (transportCanvas != null) transportCanvas.gameObject.SetActive(!panelsHidden);
             if (panelsHidden && queueCanvas != null) queueCanvas.gameObject.SetActive(false);
             if (panelsHidden && presetCanvas != null) presetCanvas.gameObject.SetActive(false);
+            if (panelsHidden && keyOverlay != null) { keyOverlay.gameObject.SetActive(false); captureAction = null; }
             Debug.Log("[ST][UI] panels hidden=" + panelsHidden);
         }
 
@@ -2061,38 +2174,52 @@ namespace SpatialTheater
 
             if (browserOpen && Input.GetKeyDown(KeyCode.Escape)) { ShowBrowser(false); }
 
-            // keyboard
-            if (Input.GetKeyDown(KeyCode.O)) { ToggleBrowser(); }
+            // key binding capture mode (rebinding dialog): consume the next key press
+            if (captureAction != null)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) { CancelCapture(); }
+                else if (capturePressed(out KeyCode captured))
+                {
+                    KeyBindings.Set(captureAction, captured);
+                    captureAction = null;
+                    RefreshKeybindUI();
+                    Debug.Log("[ST][Keys] captured " + captured);
+                }
+                return; // don't let the captured key also trigger the normal action
+            }
+
+            // keyboard (all remappable via KeyBindings)
+            if (KeyBindings.Down("browser")) { ToggleBrowser(); }
             if (!browserOpen)
             {
-                if (Input.GetKeyDown(KeyCode.Space)) engine.TogglePlay();
-                if (Input.GetKeyDown(KeyCode.PageDown)) { if (controller != null) controller.NextTrack(false); }
-                if (Input.GetKeyDown(KeyCode.PageUp)) { if (controller != null) controller.PrevTrack(); }
-                if (Input.GetKeyDown(KeyCode.Period)) { if (controller != null) controller.StopPlayback(); }
-                if (Input.GetKeyDown(KeyCode.R)) engine.Restart();
-                if (Input.GetKeyDown(KeyCode.LeftArrow)) engine.SeekRelative(-5f);
-                if (Input.GetKeyDown(KeyCode.RightArrow)) engine.SeekRelative(5f);
-                if (Input.GetKeyDown(KeyCode.LeftBracket)) Select(selected - 1);
-                if (Input.GetKeyDown(KeyCode.RightBracket)) Select(selected + 1);
-                if (Input.GetKeyDown(KeyCode.Minus)) AdjustSelected(-1);
-                if (Input.GetKeyDown(KeyCode.Equals)) AdjustSelected(1);
-                if (Input.GetKeyDown(KeyCode.B)) { OnBassToggle(); }
-                // P handled below (placement mode toggle + UI refresh)
-                if (Input.GetKeyDown(KeyCode.Q)) AdjustEq(-1f);
-                if (Input.GetKeyDown(KeyCode.E)) AdjustEq(1f);
-                if (Input.GetKeyDown(KeyCode.Z)) AdjustRange(-0.05f);
-                if (Input.GetKeyDown(KeyCode.X)) AdjustRange(0.05f);
-                if (Input.GetKeyDown(KeyCode.Tab)) SummonPanel();
-                if (Input.GetKeyDown(KeyCode.C)) ToggleSpeakerVisual();
-                if (Input.GetKeyDown(KeyCode.P)) { if (placer != null) placer.Toggle(); RefreshPlacementUI(); }
-                if (Input.GetKeyDown(KeyCode.L)) ToggleLyrics();
+                if (KeyBindings.Down("play")) engine.TogglePlay();
+                if (KeyBindings.Down("next")) { if (controller != null) controller.NextTrack(false); }
+                if (KeyBindings.Down("prev")) { if (controller != null) controller.PrevTrack(); }
+                if (KeyBindings.Down("stop")) { if (controller != null) controller.StopPlayback(); }
+                // restart is ignored in placement mode (the same key is the placement gizmo toggle there)
+                if (KeyBindings.Down("restart") && (placer == null || !placer.Active)) engine.Restart();
+                if (KeyBindings.Down("seekBack")) engine.SeekRelative(-5f);
+                if (KeyBindings.Down("seekFwd")) engine.SeekRelative(5f);
+                if (KeyBindings.Down("prevCh")) Select(selected - 1);
+                if (KeyBindings.Down("nextCh")) Select(selected + 1);
+                if (KeyBindings.Down("chDown")) AdjustSelected(-1);
+                if (KeyBindings.Down("chUp")) AdjustSelected(1);
+                if (KeyBindings.Down("bass")) { OnBassToggle(); }
+                if (KeyBindings.Down("eqDown")) AdjustEq(-1f);
+                if (KeyBindings.Down("eqUp")) AdjustEq(1f);
+                if (KeyBindings.Down("rangeDown")) AdjustRange(-0.05f);
+                if (KeyBindings.Down("rangeUp")) AdjustRange(0.05f);
+                if (KeyBindings.Down("panel")) SummonPanel();
+                if (KeyBindings.Down("spkVis")) ToggleSpeakerVisual();
+                if (KeyBindings.Down("place")) { if (placer != null) placer.Toggle(); RefreshPlacementUI(); }
+                if (KeyBindings.Down("lyrics")) ToggleLyrics();
                 if (Input.GetKeyDown(KeyCode.Escape) && controller != null && controller.busy) controller.CancelLoad();
-                if (Input.GetKeyDown(KeyCode.M)) ToggleMasterMute();
-                if (Input.GetKeyDown(KeyCode.H)) TogglePanels();
+                if (KeyBindings.Down("masterMute")) ToggleMasterMute();
+                if (KeyBindings.Down("hide")) TogglePanels();
                 PollMediaKeys();
                 for (int k = 1; k <= 8; k++)
                 {
-                    if (Input.GetKeyDown(KeyCode.Alpha0 + k)) ToggleMute(k - 1);
+                    if (KeyBindings.Down("mute" + k)) ToggleMute(k - 1);
                 }
             }
 

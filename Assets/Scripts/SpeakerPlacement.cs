@@ -23,6 +23,51 @@ namespace SpatialTheater
             return false;
         }
 
+        public static bool TryGetRot(string name, out float yawDeg)
+        {
+            yawDeg = 0f;
+            if (string.IsNullOrEmpty(name)) return false;
+            SettingsData d = SettingsStore.Current;
+            if (d.channelPosNames == null || d.channelRotY == null) return false;
+            for (int i = 0; i < d.channelPosNames.Length; i++)
+            {
+                if (d.channelPosNames[i] != name) continue;
+                if (i >= d.channelRotY.Length) return false;
+                if (Mathf.Abs(d.channelRotY[i]) < 0.001f) return false;
+                yawDeg = d.channelRotY[i];
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Save yaw for a channel (creates the name slot if needed via Save).</summary>
+        public static void SaveRot(string name, float yawDeg)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            SettingsData d = SettingsStore.Current;
+            if (d.channelPosNames == null) d.channelPosNames = new string[0];
+            int idx = -1;
+            for (int i = 0; i < d.channelPosNames.Length; i++)
+                if (d.channelPosNames[i] == name) { idx = i; break; }
+            if (idx < 0)
+            {
+                // reuse Save's slot creation with the current position (or zero if unknown)
+                Vector3 p;
+                if (!TryGet(name, out p)) p = Vector3.zero;
+                Save(name, p);
+                idx = d.channelPosNames.Length - 1;
+            }
+            if (d.channelRotY == null) d.channelRotY = new float[0];
+            if (d.channelRotY.Length != d.channelPosNames.Length)
+            {
+                var nr = new float[d.channelPosNames.Length];
+                for (int i = 0; i < nr.Length && i < d.channelRotY.Length; i++) nr[i] = d.channelRotY[i];
+                d.channelRotY = nr;
+            }
+            d.channelRotY[idx] = yawDeg;
+            SettingsStore.MarkDirty();
+        }
+
         public static void Save(string name, Vector3 pos)
         {
             if (string.IsNullOrEmpty(name)) return;
@@ -46,6 +91,12 @@ namespace SpatialTheater
                 idx = n;
                 nn[idx] = name;
                 d.channelPosNames = nn; d.channelPosX = nx; d.channelPosY = ny; d.channelPosZ = nz;
+                if (d.channelRotY != null && d.channelRotY.Length != nn.Length)
+                {
+                    var nr = new float[nn.Length];
+                    for (int i = 0; i < n && i < d.channelRotY.Length; i++) nr[i] = d.channelRotY[i];
+                    d.channelRotY = nr;
+                }
             }
             EnsureLen(ref d.channelPosX, d.channelPosNames.Length);
             EnsureLen(ref d.channelPosY, d.channelPosNames.Length);
@@ -73,12 +124,42 @@ namespace SpatialTheater
             d.channelPosX = new float[0];
             d.channelPosY = new float[0];
             d.channelPosZ = new float[0];
+            d.channelRotY = new float[0];
             if (n > 0) SettingsStore.MarkDirty();
+            ResetVisualRotations();
             AudioEngine eng = AudioEngine.Instance;
             if (eng != null) eng.ResetSpeakerPositions();
             PlacementController plc = Object.FindObjectOfType<PlacementController>();
             if (plc != null && plc.Active) plc.Exit();
             Debug.Log("[ST][Place] reset to defaults: reason=" + reason + " clearedOverrides=" + n);
+        }
+
+        /// <summary>Apply saved yaw to speaker visuals (visual-only; audio is a point source).</summary>
+        public static void ApplyRotations(AudioEngine eng)
+        {
+            if (eng == null) return;
+            for (int i = 0; i < eng.voices.Count; i++)
+            {
+                AudioEngine.Voice v = eng.voices[i];
+                if (v.go == null) continue;
+                var vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
+                if (vis == null) continue;
+                float yaw;
+                vis.yawOffset = TryGetRot(v.info.name, out yaw) ? yaw : 0f;
+            }
+        }
+
+        public static void ResetVisualRotations()
+        {
+            AudioEngine eng = AudioEngine.Instance;
+            if (eng == null) return;
+            for (int i = 0; i < eng.voices.Count; i++)
+            {
+                AudioEngine.Voice v = eng.voices[i];
+                if (v.go == null) continue;
+                var vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
+                if (vis != null) vis.yawOffset = 0f;
+            }
         }
 
         /// <summary>Apply saved positions onto freshly built ChannelInfo list. Returns how many were applied.</summary>
@@ -103,6 +184,13 @@ namespace SpatialTheater
     public class SpeakerHandle : MonoBehaviour
     {
         public int voiceIndex;
+    }
+
+    /// <summary>v40.2: collider marker for the placement gizmo handles (0=X,1=Y,2=Z,3=yaw ring).</summary>
+    public class GizmoHandle : MonoBehaviour
+    {
+        public int voiceIndex;
+        public int axis;
     }
 
     /// <summary>
@@ -130,6 +218,22 @@ namespace SpatialTheater
         readonly Dictionary<int, Renderer> boxRenderers = new Dictionary<int, Renderer>();
         readonly Dictionary<int, TextMesh> labels = new Dictionary<int, TextMesh>();
         MaterialPropertyBlock mpb;
+
+        // ---- v40.2 precision gizmo (R key): 3 world axes + yaw ring, 1cm / 1 deg snapping
+        public bool gizmoOn { get; private set; }
+        public int selectedIndex = -1;
+        GameObject gizmoRoot;
+        int gizmoHoverAxis = -1;
+        int gizmoDragAxis = -1;
+        int gizmoDragVoice = -1;
+        float gizmoDragStartT;
+        float gizmoDragStartYaw;
+        float gizmoDragStartAngle;
+        Vector3 gizmoDragStartBase;
+        Vector3 gizmoDragAxisDir;
+        Vector3 gizmoDragCenter;
+        readonly List<GameObject> gizmoObjects = new List<GameObject>();
+        LineRenderer gizmoRing;
 
         static readonly Color HighlightColor = new Color(1f, 0.78f, 0.20f, 1f);
         static readonly Color HoverColor = new Color(1f, 0.93f, 0.55f, 1f);
@@ -175,6 +279,9 @@ namespace SpatialTheater
             if (cam == null) return false;
 
             Active = true;
+            selectedIndex = -1;
+            gizmoDragAxis = -1;
+            gizmoHoverAxis = -1;
             hidWasOff = !SettingsStore.Current.speakerVisible;
             if (hidWasOff)
             {
@@ -190,7 +297,7 @@ namespace SpatialTheater
             if (ui != null)
             {
                 ui.SetPlacementUI(true);
-                ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 右键拖转视角 · WASD 走动 · P/ESC 退出");
+                ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 右键转视角 · WASD 走动 · " + KeyBindings.NameOf("gizmo") + " 三轴手柄 · P/ESC 退出");
             }
             Debug.Log(string.Format("[ST][Place] enter: speakers={0} range={1:0.00}x visualsForced={2} cursor=unlocked",
                 engine.voices.Count, engine.rangeScale, hidWasOff));
@@ -201,6 +308,9 @@ namespace SpatialTheater
         {
             if (!Active) return;
             EndDrag(false);
+            gizmoDragAxis = -1;
+            HideGizmo();
+            selectedIndex = -1;
             Active = false;
             hoverIndex = -1;
             ClearHighlight();
@@ -288,6 +398,11 @@ namespace SpatialTheater
             if (OceanScene.Instance != null && OceanScene.Instance.isOcean) { Exit(); return; }
             if (engine.followCamera) { Exit(); return; }
             if (cam == null) { cam = Camera.main; if (cam == null) return; }
+            if (gizmoOn && gizmoRoot != null && selectedIndex >= 0 && selectedIndex < engine.voices.Count)
+            {
+                AudioEngine.Voice gv = engine.voices[selectedIndex];
+                if (gv.go != null) gizmoRoot.transform.position = gv.go.transform.position;
+            }
 
             if (Input.GetKeyDown(KeyCode.Escape) && (ui == null || !ui.BrowserOpen))
             {
@@ -296,15 +411,45 @@ namespace SpatialTheater
                 return;
             }
 
+            // v40.2: R toggles the precision gizmo on the selected (or hovered) speaker
+            if (KeyBindings.Down("gizmo"))
+            {
+                ToggleGizmo();
+                return;
+            }
+
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             int hitIndex = -1;
+            int hitGizmo = -1;
             RaycastHit hit = default(RaycastHit);
-            if (!overUi && Physics.Raycast(ray, out hit, 40f))
+            if (!overUi)
             {
-                var h = hit.collider.GetComponent<SpeakerHandle>();
-                if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count) hitIndex = h.voiceIndex;
+                RaycastHit[] hits = Physics.RaycastAll(ray, 40f);
+                float bestSpeaker = float.MaxValue;
+                float bestGizmo = float.MaxValue;
+                for (int hi = 0; hi < hits.Length; hi++)
+                {
+                    Collider c = hits[hi].collider;
+                    if (c == null) continue;
+                    var g = c.GetComponent<GizmoHandle>();
+                    if (g != null && g.voiceIndex == selectedIndex && hits[hi].distance < bestGizmo)
+                    {
+                        bestGizmo = hits[hi].distance;
+                        hitGizmo = g.axis;
+                        continue;
+                    }
+                    var h = c.GetComponent<SpeakerHandle>();
+                    if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count && hits[hi].distance < bestSpeaker)
+                    {
+                        bestSpeaker = hits[hi].distance;
+                        hitIndex = h.voiceIndex;
+                        hit = hits[hi];
+                    }
+                }
+                if (hitGizmo >= 0 && gizmoDragAxis < 0) hitIndex = -1;
             }
+            if (gizmoHoverAxis != hitGizmo) { gizmoHoverAxis = hitGizmo; }
 
             if (draggingIndex < 0 && hitIndex != hoverIndex)
             {
@@ -312,6 +457,18 @@ namespace SpatialTheater
                 ApplyHighlight(hoverIndex);
                 if (hoverIndex >= 0)
                     Debug.Log("[ST][Place] hover " + engine.voices[hoverIndex].info.name);
+            }
+
+            if (gizmoDragAxis >= 0)
+            {
+                if (Input.GetMouseButton(0)) UpdateGizmoDrag(ray);
+                if (Input.GetMouseButtonUp(0)) EndGizmoDrag(true);
+                return;
+            }
+            if (gizmoOn && hitGizmo >= 0 && Input.GetMouseButtonDown(0) && selectedIndex >= 0)
+            {
+                BeginGizmoDrag(hitGizmo, ray);
+                return;
             }
 
             if (draggingIndex < 0 && Input.GetMouseButtonDown(0) && hoverIndex >= 0 && !overUi)
@@ -323,6 +480,252 @@ namespace SpatialTheater
                 if (Input.GetMouseButton(0)) UpdateDrag(ray.origin, ray.direction);
                 if (Input.GetMouseButtonUp(0)) EndDrag(true);
             }
+        }
+
+        // ------------------------------------------------------------ v40.2 precision gizmo
+        public void ToggleGizmo()
+        {
+            if (!Active) return;
+            if (gizmoOn) { HideGizmo(); return; }
+            int idx = selectedIndex >= 0 ? selectedIndex : hoverIndex;
+            if (idx < 0)
+            {
+                if (ui != null) ui.ShowPlacementHint("先左键点击或拖动一个音箱选中，再按 " + KeyBindings.NameOf("gizmo") + " 显示三轴手柄");
+                Debug.Log("[ST][Place] gizmo: nothing selected");
+                return;
+            }
+            selectedIndex = idx;
+            ShowGizmo(idx);
+        }
+
+        void ShowGizmo(int idx)
+        {
+            HideGizmo();
+            if (idx < 0 || idx >= engine.voices.Count) return;
+            AudioEngine.Voice v = engine.voices[idx];
+            if (v.go == null) return;
+            gizmoOn = true;
+            gizmoRoot = new GameObject("PlaceGizmo");
+            gizmoObjects.Clear();
+
+            Material mx = GizmoMat(new Color(1f, 0.25f, 0.25f, 1f));
+            Material my = GizmoMat(new Color(0.35f, 1f, 0.35f, 1f));
+            Material mz = GizmoMat(new Color(0.35f, 0.55f, 1f, 1f));
+            Color[] cols = { new Color(1f, 0.25f, 0.25f), new Color(0.35f, 1f, 0.35f), new Color(0.35f, 0.55f, 1f) };
+            Material[] mats = { mx, my, mz };
+            Vector3[] dirs = { Vector3.right, Vector3.up, Vector3.forward };
+
+            for (int a = 0; a < 3; a++)
+            {
+                var shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                shaft.name = "GizmoAxis" + a;
+                shaft.transform.SetParent(gizmoRoot.transform, false);
+                shaft.transform.localScale = new Vector3(0.035f, 0.14f, 0.035f);
+                shaft.transform.localPosition = dirs[a] * 0.20f;
+                if (a == 0) shaft.transform.localRotation = Quaternion.Euler(0f, 0f, -90f);
+                else if (a == 2) shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                var sr = shaft.GetComponent<Renderer>(); sr.sharedMaterial = mats[a]; sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; sr.receiveShadows = false;
+                Object.Destroy(shaft.GetComponent<Collider>());
+                var tip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                tip.name = "GizmoTip" + a;
+                tip.transform.SetParent(gizmoRoot.transform, false);
+                tip.transform.localScale = new Vector3(0.075f, 0.075f, 0.075f);
+                tip.transform.localPosition = dirs[a] * 0.36f;
+                var tr = tip.GetComponent<Renderer>(); tr.sharedMaterial = mats[a]; tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; tr.receiveShadows = false;
+                Object.Destroy(tip.GetComponent<Collider>());
+                var hit = new GameObject("GizmoHit" + a);
+                hit.transform.SetParent(gizmoRoot.transform, false);
+                hit.transform.localPosition = dirs[a] * 0.24f;
+                var bc = hit.AddComponent<BoxCollider>();
+                bc.size = a == 0 ? new Vector3(0.42f, 0.16f, 0.16f) : a == 1 ? new Vector3(0.16f, 0.42f, 0.16f) : new Vector3(0.16f, 0.16f, 0.42f);
+                var gh = hit.AddComponent<GizmoHandle>();
+                gh.voiceIndex = idx; gh.axis = a;
+                gizmoObjects.Add(shaft); gizmoObjects.Add(tip); gizmoObjects.Add(hit);
+            }
+
+            // yaw rotation ring + 4 invisible handles
+            const float R = 0.46f;
+            var ringGo = new GameObject("GizmoRing");
+            ringGo.transform.SetParent(gizmoRoot.transform, false);
+            gizmoRing = ringGo.AddComponent<LineRenderer>();
+            gizmoRing.useWorldSpace = false;
+            gizmoRing.loop = true;
+            gizmoRing.positionCount = 48;
+            gizmoRing.startWidth = 0.018f;
+            gizmoRing.endWidth = 0.018f;
+            var rm = new Material(Shader.Find("Sprites/Default"));
+            rm.color = new Color(1f, 0.72f, 0.25f, 1f);
+            gizmoRing.sharedMaterial = rm;
+            gizmoRing.startColor = new Color(1f, 0.72f, 0.25f, 1f);
+            gizmoRing.endColor = new Color(1f, 0.72f, 0.25f, 1f);
+            gizmoRing.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            for (int i = 0; i < 48; i++)
+            {
+                float t = i / 48f * Mathf.PI * 2f;
+                gizmoRing.SetPosition(i, new Vector3(Mathf.Cos(t) * R, 0f, Mathf.Sin(t) * R));
+            }
+            gizmoObjects.Add(ringGo);
+            Vector3[] ringPts = { Vector3.right * R, Vector3.left * R, Vector3.forward * R, Vector3.back * R };
+            for (int i = 0; i < 4; i++)
+            {
+                var hit = new GameObject("GizmoRotHit" + i);
+                hit.transform.SetParent(gizmoRoot.transform, false);
+                hit.transform.localPosition = ringPts[i];
+                var bc = hit.AddComponent<BoxCollider>();
+                bc.size = new Vector3(0.16f, 0.2f, 0.16f);
+                var gh = hit.AddComponent<GizmoHandle>();
+                gh.voiceIndex = idx; gh.axis = 3;
+                gizmoObjects.Add(hit);
+            }
+            gizmoRoot.transform.position = v.go.transform.position;
+            UpdateGizmoHint(idx);
+            Debug.Log(string.Format("[ST][Place] gizmo ON selected={0} ({1}) world=({2:F3},{3:F3},{4:F3})",
+                idx, v.info.name, v.go.transform.position.x, v.go.transform.position.y, v.go.transform.position.z));
+        }
+
+        static Material GizmoMat(Color c)
+        {
+            Shader sh = Shader.Find("Unlit/Color");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            var m = new Material(sh);
+            m.color = c;
+            return m;
+        }
+
+        void HideGizmo()
+        {
+            if (gizmoRoot != null) Object.Destroy(gizmoRoot);
+            gizmoRoot = null;
+            gizmoRing = null;
+            gizmoObjects.Clear();
+            gizmoOn = false;
+            gizmoDragAxis = -1;
+            gizmoHoverAxis = -1;
+            if (Active && ui != null) ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 右键转视角 · WASD 走动 · " + KeyBindings.NameOf("gizmo") + " 三轴手柄 · P/ESC 退出");
+        }
+
+        void UpdateGizmoHint(int idx)
+        {
+            if (ui == null || idx < 0 || idx >= engine.voices.Count) return;
+            AudioEngine.Voice v = engine.voices[idx];
+            var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+            float yaw = vis != null ? vis.yawOffset : 0f;
+            ui.ShowPlacementHint(string.Format("{0}: X={1:F3} Y={2:F3} Z={3:F3} · YAW={4:F1}° · 拖箭头移动(1cm) · 拖圆环旋转(1°) · Shift=精密 · {5} 关闭",
+                v.info.name, v.info.position.x, v.info.position.y, v.info.position.z, yaw, KeyBindings.NameOf("gizmo")));
+        }
+
+        void BeginGizmoDrag(int axis, Ray ray)
+        {
+            if (selectedIndex < 0 || selectedIndex >= engine.voices.Count) return;
+            AudioEngine.Voice v = engine.voices[selectedIndex];
+            Vector3 center = v.go != null ? v.go.transform.position : EnginePos(v);
+            gizmoDragVoice = selectedIndex;
+            gizmoDragAxis = axis;
+            gizmoDragStartBase = v.info.position;
+            gizmoDragCenter = center;
+            if (axis <= 2)
+            {
+                gizmoDragAxisDir = axis == 0 ? Vector3.right : axis == 1 ? Vector3.up : Vector3.forward;
+                float t;
+                if (!ClosestT(ray, center, gizmoDragAxisDir, out t)) { gizmoDragAxis = -1; return; }
+                gizmoDragStartT = t;
+                Debug.Log("[ST][Place] gizmo drag axis=" + axis + " " + v.info.name);
+            }
+            else
+            {
+                var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+                gizmoDragStartYaw = vis != null ? vis.yawOffset : 0f;
+                Plane pl = new Plane(Vector3.up, center);
+                float d;
+                if (!pl.Raycast(ray, out d)) { gizmoDragAxis = -1; return; }
+                Vector3 p = ray.GetPoint(d) - center;
+                gizmoDragStartAngle = Mathf.Atan2(p.x, p.z) * Mathf.Rad2Deg;
+                Debug.Log("[ST][Place] gizmo drag yaw " + v.info.name + " start=" + gizmoDragStartYaw.ToString("F1"));
+            }
+        }
+
+        static bool ClosestT(Ray ray, Vector3 linePoint, Vector3 lineDir, out float t)
+        {
+            Vector3 w0 = linePoint - ray.origin;
+            float a = Vector3.Dot(lineDir, lineDir);
+            float b = Vector3.Dot(lineDir, ray.direction);
+            float c = Vector3.Dot(ray.direction, ray.direction);
+            float d0 = Vector3.Dot(lineDir, w0);
+            float e = Vector3.Dot(ray.direction, w0);
+            float denom = a * c - b * b;
+            if (Mathf.Abs(denom) < 1e-7f) { t = 0f; return false; }
+            t = (b * e - c * d0) / denom;
+            return true;
+        }
+
+        void UpdateGizmoDrag(Ray ray)
+        {
+            if (gizmoDragVoice < 0 || gizmoDragVoice >= engine.voices.Count) return;
+            AudioEngine.Voice v = engine.voices[gizmoDragVoice];
+            bool fine = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            if (gizmoDragAxis <= 2)
+            {
+                float t;
+                if (!ClosestT(ray, gizmoDragCenter, gizmoDragAxisDir, out t)) return;
+                float step = fine ? 0.001f : 0.01f;
+                float delta = Mathf.Round((t - gizmoDragStartT) / step) * step;
+                Vector3 worldTarget = gizmoDragCenter + gizmoDragAxisDir * delta;
+                Vector3 basePos;
+                if (v.info.isLfe) basePos = worldTarget;
+                else
+                {
+                    float rs = Mathf.Max(0.01f, engine.rangeScale);
+                    basePos = AudioEngine.ListenerReference + (worldTarget - AudioEngine.ListenerReference) / rs;
+                }
+                basePos.x = Mathf.Clamp(basePos.x, -4.2f, 4.2f);
+                basePos.y = Mathf.Clamp(basePos.y, 0.25f, 3.4f);
+                basePos.z = Mathf.Clamp(basePos.z, -4.15f, 2.75f);
+                engine.MoveSpeaker(gizmoDragVoice, basePos, false);
+            }
+            else
+            {
+                Plane pl = new Plane(Vector3.up, gizmoDragCenter);
+                float d;
+                if (!pl.Raycast(ray, out d)) return;
+                Vector3 p = ray.GetPoint(d) - gizmoDragCenter;
+                float ang = Mathf.Atan2(p.x, p.z) * Mathf.Rad2Deg;
+                float delta = Mathf.DeltaAngle(gizmoDragStartAngle, ang);
+                float step = fine ? 0.1f : 1f;
+                float yaw = Mathf.Round((gizmoDragStartYaw + delta) / step) * step;
+                yaw = Mathf.Clamp(Mathf.DeltaAngle(0f, yaw), -180f, 180f);
+                var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+                if (vis != null) vis.yawOffset = yaw;
+            }
+            if (gizmoRoot != null && v.go != null) gizmoRoot.transform.position = v.go.transform.position;
+            UpdateGizmoHint(gizmoDragVoice);
+        }
+
+        void EndGizmoDrag(bool commit)
+        {
+            if (gizmoDragAxis < 0) return;
+            int idx = gizmoDragVoice;
+            int axis = gizmoDragAxis;
+            gizmoDragAxis = -1;
+            gizmoDragVoice = -1;
+            if (!commit || idx < 0 || idx >= engine.voices.Count) return;
+            AudioEngine.Voice v = engine.voices[idx];
+            if (axis <= 2)
+            {
+                SpeakerPlacement.Save(v.info.name, v.info.position);
+                engine.MoveSpeaker(idx, v.info.position, true);
+                SettingsStore.MarkDirty();
+                Debug.Log(string.Format("[ST][Place] gizmo moved {0}: base=({1:F3},{2:F3},{3:F3}) saved=1",
+                    v.info.name, v.info.position.x, v.info.position.y, v.info.position.z));
+            }
+            else
+            {
+                var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+                float yaw = vis != null ? vis.yawOffset : 0f;
+                SpeakerPlacement.SaveRot(v.info.name, yaw);
+                SettingsStore.Save(true);
+                Debug.Log(string.Format("[ST][Place] gizmo rotated {0}: yaw={1:F1} saved=1", v.info.name, yaw));
+            }
+            UpdateGizmoHint(idx);
         }
 
         void BeginDrag(int idx, Vector3 origin, Vector3 dir, Vector3 hitPoint)
@@ -372,6 +775,7 @@ namespace SpatialTheater
             draggingIndex = -1;
             dragIndex = -1;
             if (idx < 0 || idx >= engine.voices.Count) return;
+            if (commit) selectedIndex = idx;
             AudioEngine.Voice v = engine.voices[idx];
             if (commit)
             {

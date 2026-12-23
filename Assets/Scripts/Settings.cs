@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 9;
+        public int version = 10;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -91,6 +91,8 @@ namespace SpatialTheater
         public float[] channelPosX = new float[0];
         public float[] channelPosY = new float[0];
         public float[] channelPosZ = new float[0];
+        // v40.2: per-speaker visual yaw (degrees), parallel to channelPosNames.
+        public float[] channelRotY = new float[0];
     }
 
     public static class SettingsStore
@@ -220,7 +222,20 @@ namespace SpatialTheater
                     d.channelPosZ[i] = Mathf.Clamp(d.channelPosZ[i], -4.15f, 2.75f);
                 }
             }
-            d.version = 9;
+            // v10: per-speaker yaw
+            if (d.channelRotY == null) d.channelRotY = new float[0];
+            if (d.channelRotY.Length != d.channelPosNames.Length)
+            {
+                var nr = new float[d.channelPosNames.Length];
+                for (int i = 0; i < nr.Length && i < d.channelRotY.Length; i++)
+                {
+                    float v = d.channelRotY[i];
+                    if (float.IsNaN(v) || float.IsInfinity(v)) v = 0f;
+                    nr[i] = Mathf.Clamp(v, -180f, 180f);
+                }
+                d.channelRotY = nr;
+            }
+            d.version = 10;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
