@@ -169,6 +169,16 @@ namespace SpatialTheater
         Canvas guideOverlay, diagOverlay;
         Text diagTitleText, diagHintText, diagSubText;
         RectTransform diagBarFill;
+        // v41.14: unified console with tab bar
+        const int TabMix = 0, TabExp = 1, TabEq = 2, TabCross = 3, TabTrans = 4, TabQueue = 5, TabPreset = 6, TabKeys = 7, TabCount = 8;
+        static readonly string[] TabNames = { "混音", "实验", "均衡", "分频", "播放", "队列", "预设", "按键" };
+        Canvas navCanvas;
+        readonly Image[] tabBtnImgs = new Image[TabCount];
+        int activeTab = 0;
+        Vector3 consoleAnchor = new Vector3(1.46f, 1.00f, 1.85f);
+        Quaternion consoleRot = Quaternion.Euler(18f, 0f, 0f);
+        Vector3 savedAnchor;
+        Quaternion savedRotQ = Quaternion.Euler(18f, 0f, 0f);
 
         // ---- browser state
         bool browserOpen = false;
@@ -217,8 +227,10 @@ namespace SpatialTheater
             BuildQueuePanel();
             BuildPresetPanel();
             BuildExpPanel();
+            BuildConsoleNav();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
+            ShowTab(TabMix);
             RefreshAll();
         }
 
@@ -463,6 +475,117 @@ namespace SpatialTheater
                 diagBarFill.anchorMax = new Vector2(Mathf.Clamp01(frac), 1f);
                 diagBarFill.offsetMin = Vector2.zero; diagBarFill.offsetMax = Vector2.zero;
             }
+        }
+
+        void BuildConsoleNav()
+        {
+            const float W = 1000f, H = 56f;
+            navCanvas = UiKit.WorldCanvas("ConsoleNav", consoleAnchor, consoleRot, 0.0016f, W, H, transform);
+            navCanvas.sortingOrder = 30;
+            var root = (RectTransform)navCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 16, new Color(0.055f, 0.062f, 0.078f, 0.94f));
+            bg.raycastTarget = true;
+
+            // drag strip along the very top of the tab bar
+            var strip = new GameObject("NavDrag", typeof(RectTransform));
+            var srt = (RectTransform)strip.transform;
+            srt.SetParent(root, false);
+            srt.anchorMin = srt.anchorMax = new Vector2(0f, 1f);
+            srt.pivot = new Vector2(0f, 1f);
+            srt.anchoredPosition = Vector2.zero;
+            srt.sizeDelta = new Vector2(W, 10f);
+            var simg = strip.AddComponent<Image>();
+            simg.color = new Color(1f, 1f, 1f, 0.01f);
+            simg.raycastTarget = true;
+            var pd = strip.AddComponent<PanelDrag>();
+            pd.ui = this;
+            var grip = UiKit.Pill(root, "Grip", W * 0.5f - 26f, 2f, 52f, 4f, new Color(1f, 1f, 1f, 0.25f));
+            grip.raycastTarget = false;
+
+            const float tabW = 112f, tabH = 34f, gap = 8f, startX = 12f, tabY = 14f;
+            for (int i = 0; i < TabCount; i++)
+            {
+                int idx = i;
+                var b = UiKit.Button(root, "Tab" + i, TabNames[i], 14, startX + i * (tabW + gap), tabY, tabW, tabH, delegate { ShowTab(idx); }, true);
+                tabBtnImgs[i] = b.GetComponent<Image>();
+            }
+            navCanvas.gameObject.SetActive(false);
+        }
+
+        public void ShowTab(int t)
+        {
+            t = Mathf.Clamp(t, 0, TabCount - 1);
+            if (activeTab == TabKeys && t != TabKeys) { captureAction = null; }
+            activeTab = t;
+            panelsHidden = false;
+            if (navCanvas != null) navCanvas.gameObject.SetActive(true);
+            if (browserCanvas != null && browserOpen)
+            {
+                browserCanvas.gameObject.SetActive(true);
+            }
+            else
+            {
+                SetCanvasActive(mixerCanvas, t == TabMix || t == TabKeys);
+                SetCanvasActive(expCanvas, t == TabExp);
+                SetCanvasActive(eqCanvas, t == TabEq);
+                SetCanvasActive(crossCanvas, t == TabCross);
+                SetCanvasActive(transportCanvas, t == TabTrans);
+                SetCanvasActive(queueCanvas, t == TabQueue);
+                SetCanvasActive(presetCanvas, t == TabPreset);
+                if (keyOverlay != null)
+                {
+                    bool kon = t == TabKeys;
+                    keyOverlay.gameObject.SetActive(kon);
+                    if (kon) RefreshKeybindUI();
+                }
+            }
+            if (t == TabQueue) queueDirty = true;
+            for (int i = 0; i < TabCount; i++)
+            {
+                if (tabBtnImgs[i] == null) continue;
+                tabBtnImgs[i].color = i == activeTab ? new Color(0.04f, 0.52f, 1f, 0.95f) : UiKit.BtnBg;
+            }
+            ApplyConsoleLayout();
+            Debug.Log("[ST][UI] tab=" + TabNames[t]);
+        }
+
+        static void SetCanvasActive(Canvas c, bool on)
+        {
+            if (c != null && c.gameObject.activeSelf != on) c.gameObject.SetActive(on);
+        }
+
+        static void PanelExtent(Canvas c, out float w, out float h, out float scale)
+        {
+            RectTransform rt = (RectTransform)c.transform;
+            w = rt.sizeDelta.x; h = rt.sizeDelta.y; scale = rt.localScale.x;
+        }
+
+        Vector3 PlaceTopLeft(Canvas c, Vector3 anchor, Quaternion rot)
+        {
+            float w, h, sc;
+            PanelExtent(c, out w, out h, out sc);
+            return anchor + rot * new Vector3(w * 0.5f * sc, -h * 0.5f * sc, 0f);
+        }
+
+        void ApplyConsoleLayout()
+        {
+            if (mixerCanvas == null) return;
+            // main mixer visual body is 1000x660 (canvas root is 940 tall to host key overlay)
+            mixerCanvas.transform.SetPositionAndRotation(
+                consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -330f * 0.0016f, 0f), consoleRot);
+            Canvas[] subs = { expCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas };
+            for (int i = 0; i < subs.Length; i++)
+            {
+                if (subs[i] == null) continue;
+                subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], consoleAnchor, consoleRot), consoleRot);
+            }
+            if (navCanvas != null)
+                navCanvas.transform.SetPositionAndRotation(
+                    consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, 36f * 0.0016f, 0f), consoleRot);
+            if (browserCanvas != null)
+                browserCanvas.transform.SetPositionAndRotation(
+                    consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -380f * 0.0016f, 0f), consoleRot);
+            if (mixerCanvas != null) lastPanelPos = consoleAnchor;
         }
 
         void BuildMixer()
@@ -750,7 +873,7 @@ namespace SpatialTheater
             bg.raycastTarget = true;
             AddDragHandle(root, presetCanvas, W - 90f, 30f);
             UiKit.Label(root, "Title", "预设  PRESETS", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
-            UiKit.Button(root, "PClose", "关闭", 12, W - 84, 2, 68, 28, OnPresetClicked);
+            UiKit.Button(root, "PClose", "返回", 12, W - 84, 2, 68, 28, OnPresetCloseClicked);
             UiKit.Label(root, "TL", "调音", 13, 16, 40, 60, 30, UiKit.TextDim);
             UiKit.Label(root, "CL", "观影位", 13, 16, 96, 60, 30, UiKit.TextDim);
             UiKit.Label(root, "SL", "测试", 13, 16, 140, 60, 30, UiKit.TextDim);
@@ -985,11 +1108,8 @@ namespace SpatialTheater
             Debug.Log("[ST][Lyrics] sourceUrl=" + (string.IsNullOrEmpty(v) ? "(local only)" : v));
         }
 
-        void OnPresetClicked()
-        {
-            if (presetCanvas == null) return;
-            presetCanvas.gameObject.SetActive(!presetCanvas.gameObject.activeSelf);
-        }
+        void OnPresetClicked() { ShowTab(TabPreset); }
+        void OnPresetCloseClicked() { ShowTab(TabMix); }
 
         // ---- v37b: queue editor panel
         void BuildQueuePanel()
@@ -1003,7 +1123,7 @@ namespace SpatialTheater
             bg.raycastTarget = true;
             AddDragHandle(root, queueCanvas, W - 90f, 30f);
             UiKit.Label(root, "Title", "播放队列  QUEUE", 12, 16, 6, 220, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
-            UiKit.Button(root, "QClose", "关闭", 12, W - 84, 2, 68, 28, OnQueueClicked);
+            UiKit.Button(root, "QClose", "返回", 12, W - 84, 2, 68, 28, OnQueueCloseClicked);
 
             const float rowH = 34f, top = 36f;
             for (int i = 0; i < 10; i++)
@@ -1043,13 +1163,8 @@ namespace SpatialTheater
             int idx = queuePage * 10 + i;
             if (idx < controller.playlist.Count) { controller.RemoveQueueAt(idx); queueDirty = true; }
         }
-        void OnQueueClicked()
-        {
-            if (queueCanvas == null) return;
-            bool on = !queueCanvas.gameObject.activeSelf;
-            queueCanvas.gameObject.SetActive(on);
-            if (on) queueDirty = true;
-        }
+        void OnQueueClicked() { ShowTab(TabQueue); }
+        void OnQueueCloseClicked() { ShowTab(TabMix); }
         void RefreshQueue()
         {
             if (controller == null || queueCanvas == null) return;
@@ -1116,7 +1231,7 @@ namespace SpatialTheater
             keyOverlay = UiKit.Rounded(mixRoot, "KeyOverlay", 0, 0, CanvasW, 660, 18, new Color(0.07f, 0.08f, 0.10f, 0.97f)).rectTransform;
             keyOverlay.GetComponent<Image>().raycastTarget = true;
             UiKit.Label(keyOverlay, "KTitle", "按键设置  KEY BINDINGS", 14, 18, 8, 360, 26, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
-            UiKit.Button(keyOverlay, "KClose", "关闭", 12, CanvasW - 96, 6, 78, 28, OnKeysClicked);
+            UiKit.Button(keyOverlay, "KClose", "返回", 12, CanvasW - 96, 6, 78, 28, OnKeysCloseClicked);
             UiKit.Button(keyOverlay, "KReset", "恢复默认", 12, CanvasW - 190, 6, 88, 28, OnKeysResetClicked);
 
             keyBtnTexts.Clear(); keyBtnIds.Clear();
@@ -1138,15 +1253,8 @@ namespace SpatialTheater
             keyOverlay.gameObject.SetActive(false);
         }
 
-        void OnKeysClicked()
-        {
-            if (keyOverlay == null) return;
-            bool on = !keyOverlay.gameObject.activeSelf;
-            if (!on) { captureAction = null; }
-            keyOverlay.gameObject.SetActive(on);
-            if (on) RefreshKeybindUI();
-            Debug.Log("[ST][Keys] panel " + (on ? "open" : "close"));
-        }
+        void OnKeysClicked() { ShowTab(TabKeys); }
+        void OnKeysCloseClicked() { captureAction = null; ShowTab(TabMix); }
 
         void OnKeysResetClicked()
         {
@@ -1195,7 +1303,7 @@ namespace SpatialTheater
                     KeyBindings.NameOf("prevCh"), KeyBindings.NameOf("nextCh"),
                     KeyBindings.NameOf("chDown"), KeyBindings.NameOf("chUp"), KeyBindings.NameOf("masterMute"));
             if (hintText2 != null)
-                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · 身后有实验玩法面板",
+                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · 顶部标签页切换混音/实验/均衡/分频/播放/队列/预设/按键",
                     KeyBindings.NameOf("hide"), KeyBindings.NameOf("place"), KeyBindings.NameOf("gizmo"),
                     KeyBindings.NameOf("rangeDown"), KeyBindings.NameOf("rangeUp"),
                     KeyBindings.NameOf("eqDown"), KeyBindings.NameOf("eqUp"),
@@ -1216,14 +1324,23 @@ namespace SpatialTheater
         void TogglePanels()
         {
             panelsHidden = !panelsHidden;
-            if (mixerCanvas != null) mixerCanvas.gameObject.SetActive(!panelsHidden);
-            if (crossCanvas != null) crossCanvas.gameObject.SetActive(!panelsHidden);
-            if (eqCanvas != null) eqCanvas.gameObject.SetActive(!panelsHidden);
-            if (transportCanvas != null) transportCanvas.gameObject.SetActive(!panelsHidden);
-            if (panelsHidden && queueCanvas != null) queueCanvas.gameObject.SetActive(false);
-            if (panelsHidden && presetCanvas != null) presetCanvas.gameObject.SetActive(false);
-            if (expCanvas != null) expCanvas.gameObject.SetActive(!panelsHidden);
-            if (panelsHidden && keyOverlay != null) { keyOverlay.gameObject.SetActive(false); captureAction = null; }
+            if (panelsHidden)
+            {
+                SetCanvasActive(mixerCanvas, false);
+                SetCanvasActive(expCanvas, false);
+                SetCanvasActive(eqCanvas, false);
+                SetCanvasActive(crossCanvas, false);
+                SetCanvasActive(transportCanvas, false);
+                SetCanvasActive(queueCanvas, false);
+                SetCanvasActive(presetCanvas, false);
+                if (keyOverlay != null) keyOverlay.gameObject.SetActive(false);
+                if (navCanvas != null) navCanvas.gameObject.SetActive(false);
+                captureAction = null;
+            }
+            else
+            {
+                ShowTab(activeTab);
+            }
             Debug.Log("[ST][UI] panels hidden=" + panelsHidden);
         }
 
@@ -1926,38 +2043,28 @@ namespace SpatialTheater
 
         void SetPanelPose(Vector3 pos, Quaternion rot)
         {
-            if (mixerCanvas != null) mixerCanvas.transform.SetPositionAndRotation(pos, rot);
-            if (browserCanvas != null) browserCanvas.transform.SetPositionAndRotation(pos, rot);
-            lastPanelPos = pos;
-            lastPanelRot = rot.eulerAngles;
+            // pos is the mixer visual centre (kept compatible with saved panelPos)
+            consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 330f * 0.0016f, 0f);
+            consoleRot = rot;
+            ApplyConsoleLayout();
         }
 
         void ApplySavedPanelPose()
         {
             SettingsData st = SettingsStore.Current;
-            Vector3 pos = new Vector3(st.panelPosX, st.panelPosY, st.panelPosZ);
-            SetPanelPose(pos, Quaternion.Euler(18f, 0f, 0f));
-            if (crossCanvas != null)
-                crossCanvas.transform.position = new Vector3(st.crossPosX, st.crossPosY, st.crossPosZ);
-            if (eqCanvas != null)
-                eqCanvas.transform.position = new Vector3(st.eqPosX, st.eqPosY, st.eqPosZ);
-            if (transportCanvas != null)
-                transportCanvas.transform.position = new Vector3(st.transPosX, st.transPosY, st.transPosZ);
-            if (queueCanvas != null)
-                queueCanvas.transform.position = new Vector3(st.queuePosX, st.queuePosY, st.queuePosZ);
-            if (presetCanvas != null)
-                presetCanvas.transform.position = new Vector3(st.presetPosX, st.presetPosY, st.presetPosZ);
+            Vector3 center = new Vector3(st.panelPosX, st.panelPosY, st.panelPosZ);
+            SetPanelPose(center, Quaternion.Euler(18f, 0f, 0f));
         }
 
-        /// <summary>Tab: fly the panel to float in front of the camera; press again to return.</summary>
+        /// <summary>Tab: fly the console to float in front of the camera; press again to return.</summary>
         public void SummonPanel()
         {
             Camera cam = MainCam;
             if (cam == null || mixerCanvas == null) return;
             if (!summoned)
             {
-                savedPos = lastPanelPos;
-                savedRot = lastPanelRot;
+                savedAnchor = consoleAnchor;
+                savedRotQ = consoleRot;
                 summoned = true;
                 Vector3 fwd = cam.transform.forward;
                 fwd.y = 0f;
@@ -1966,16 +2073,21 @@ namespace SpatialTheater
                 float yaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
                 Vector3 pos = cam.transform.position + fwd * 1.75f + Vector3.down * 0.50f;
                 Quaternion rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
-                SetPanelPose(pos, rot);
+                consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 330f * 0.0016f, 0f);
+                consoleRot = rot;
+                ApplyConsoleLayout();
                 Debug.Log(string.Format("[ST][UI] panel summon pos=({0:F2},{1:F2},{2:F2}) yaw={3:F1} dist=1.75 lvl=-0.50",
                     pos.x, pos.y, pos.z, yaw));
             }
             else
             {
                 summoned = false;
-                SetPanelPose(savedPos, Quaternion.Euler(savedRot));
+                consoleAnchor = savedAnchor;
+                consoleRot = savedRotQ;
+                ApplyConsoleLayout();
+                Vector3 pp = mixerCanvas.transform.position;
                 Debug.Log(string.Format("[ST][UI] panel restore pos=({0:F2},{1:F2},{2:F2})",
-                    savedPos.x, savedPos.y, savedPos.z));
+                    pp.x, pp.y, pp.z));
             }
         }
 
@@ -1986,13 +2098,13 @@ namespace SpatialTheater
             Camera cam = MainCam;
             if (cam == null || targetCanvas == null) return;
             dragCanvas = targetCanvas;
-            Vector3 pos = targetCanvas.transform.position;
-            dragPlane = new Plane(cam.transform.forward, pos);
+            Vector3 ctr = mixerCanvas != null ? mixerCanvas.transform.position : targetCanvas.transform.position;
+            dragPlane = new Plane(cam.transform.forward, ctr);
             Ray ray = cam.ScreenPointToRay(e.position);
             float d;
             if (dragPlane.Raycast(ray, out d))
             {
-                dragOffset = pos - ray.GetPoint(d);
+                dragOffset = consoleAnchor - ray.GetPoint(d);
                 panelDragging = true;
             }
         }
@@ -2009,52 +2121,14 @@ namespace SpatialTheater
             p.x = Mathf.Clamp(p.x, -4.2f, 4.2f);
             p.y = Mathf.Clamp(p.y, 0.25f, 3.2f);
             p.z = Mathf.Clamp(p.z, -4.3f, 2.7f);
-            if (dragCanvas == mixerCanvas) SetPanelPose(p, mixerCanvas.transform.rotation);
-            else dragCanvas.transform.position = p;
+            consoleAnchor = p;
+            ApplyConsoleLayout();
         }
 
         public void EndPanelDrag()
         {
             if (!panelDragging) return;
             panelDragging = false;
-            if (dragCanvas == crossCanvas)
-            {
-                Vector3 cp = crossCanvas.transform.position;
-                SettingsData st = SettingsStore.Current;
-                st.crossPosX = cp.x; st.crossPosY = cp.y; st.crossPosZ = cp.z;
-                SettingsStore.MarkDirty();
-                Debug.Log(string.Format("[ST][UI] crossover panel moved pos=({0:F2},{1:F2},{2:F2})", cp.x, cp.y, cp.z));
-                dragCanvas = null;
-                return;
-            }
-            if (dragCanvas == transportCanvas)
-            {
-                Vector3 p = transportCanvas.transform.position; SettingsData sd = SettingsStore.Current;
-                sd.transPosX = p.x; sd.transPosY = p.y; sd.transPosZ = p.z; SettingsStore.MarkDirty();
-                dragCanvas = null; return;
-            }
-            if (dragCanvas == queueCanvas)
-            {
-                Vector3 p = queueCanvas.transform.position; SettingsData sd = SettingsStore.Current;
-                sd.queuePosX = p.x; sd.queuePosY = p.y; sd.queuePosZ = p.z; SettingsStore.MarkDirty();
-                dragCanvas = null; return;
-            }
-            if (dragCanvas == presetCanvas)
-            {
-                Vector3 p = presetCanvas.transform.position; SettingsData sd = SettingsStore.Current;
-                sd.presetPosX = p.x; sd.presetPosY = p.y; sd.presetPosZ = p.z; SettingsStore.MarkDirty();
-                dragCanvas = null; return;
-            }
-            if (dragCanvas == eqCanvas)
-            {
-                Vector3 ep = eqCanvas.transform.position;
-                SettingsData st = SettingsStore.Current;
-                st.eqPosX = ep.x; st.eqPosY = ep.y; st.eqPosZ = ep.z;
-                SettingsStore.MarkDirty();
-                Debug.Log(string.Format("[ST][UI] eq panel moved pos=({0:F2},{1:F2},{2:F2})", ep.x, ep.y, ep.z));
-                dragCanvas = null;
-                return;
-            }
             summoned = false;
             PersistPanelPos("panel moved");
             dragCanvas = null;
@@ -2062,23 +2136,23 @@ namespace SpatialTheater
 
         void PersistPanelPos(string tag)
         {
-            Vector3 p = mixerCanvas.transform.position;
+            Vector3 p = consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -330f * 0.0016f, 0f);
             SettingsData st = SettingsStore.Current;
             st.panelPosX = p.x; st.panelPosY = p.y; st.panelPosZ = p.z;
             SettingsStore.MarkDirty();
             Debug.Log(string.Format("[ST][UI] {0} pos=({1:F2},{2:F2},{3:F2})", tag, p.x, p.y, p.z));
         }
 
-        /// <summary>Test hook: nudge the panel in world space (same persistence as a finished drag).</summary>
+        /// <summary>Test hook: nudge the console in world space (same persistence as a finished drag).</summary>
         public void NudgePanel(Vector3 delta)
         {
             if (mixerCanvas == null) return;
-            Vector3 p = mixerCanvas.transform.position + delta;
-            p.x = Mathf.Clamp(p.x, -4.2f, 4.2f);
-            p.y = Mathf.Clamp(p.y, 0.25f, 3.2f);
-            p.z = Mathf.Clamp(p.z, -4.3f, 2.7f);
-            SetPanelPose(p, mixerCanvas.transform.rotation);
+            consoleAnchor += delta;
+            consoleAnchor.x = Mathf.Clamp(consoleAnchor.x, -4.2f, 4.2f);
+            consoleAnchor.y = Mathf.Clamp(consoleAnchor.y, 0.25f, 3.2f);
+            consoleAnchor.z = Mathf.Clamp(consoleAnchor.z, -4.3f, 2.7f);
             summoned = false;
+            ApplyConsoleLayout();
             PersistPanelPos("panel moved");
         }
 
@@ -2287,7 +2361,21 @@ namespace SpatialTheater
         {
             browserOpen = show;
             browserCanvas.gameObject.SetActive(show);
-            mixerCanvas.gameObject.SetActive(!show);
+            if (show)
+            {
+                SetCanvasActive(mixerCanvas, false);
+                SetCanvasActive(expCanvas, false);
+                SetCanvasActive(eqCanvas, false);
+                SetCanvasActive(crossCanvas, false);
+                SetCanvasActive(transportCanvas, false);
+                SetCanvasActive(queueCanvas, false);
+                SetCanvasActive(presetCanvas, false);
+                if (navCanvas != null) navCanvas.gameObject.SetActive(false);
+            }
+            else
+            {
+                ShowTab(activeTab);
+            }
             if (show)
             {
                 Refresh();
