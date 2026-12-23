@@ -397,6 +397,7 @@ namespace SpatialTheater
         public Image bg;
         public RectTransform knob;
         public bool on;
+        public bool dimmed;
         public Action<bool> onChanged;
 
         const float KnobInset = 2f;
@@ -425,11 +426,31 @@ namespace SpatialTheater
             if (invoke && onChanged != null) onChanged(on);
         }
 
+        public void SetDimmed(bool d)
+        {
+            if (dimmed == d) return;
+            dimmed = d;
+            Apply(anim);
+        }
+
         void Apply(float t)
         {
             // smoothstep ease for position, linear-ish for color
             float e = t * t * (3f - 2f * t);
-            if (bg != null) bg.color = Color.Lerp(UiKit.TrackBg, UiKit.Green, t);
+            Color bgc = Color.Lerp(UiKit.TrackBg, UiKit.Green, t);
+            if (dimmed) bgc = new Color(bgc.r, bgc.g, bgc.b, 0.35f);
+            if (bg != null) bg.color = bgc;
+            if (dimmed && knob != null)
+            {
+                var kimg = knob.GetComponent<Image>();
+                if (kimg != null) kimg.color = new Color(1f, 1f, 1f, 0.4f);
+            }
+            else if (knob != null)
+            {
+                var kimg = knob.GetComponent<Image>();
+                if (kimg != null) kimg.color = Color.white;
+            }
+
             if (knob != null)
             {
                 float w = ((RectTransform)transform).rect.width;

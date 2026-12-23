@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.7 — "Force all channels" disabled for Atmos/ADM (double-click override)
+- While an Atmos/ADM (object audio) file is playing, the "全声道 ALL CH" toggle is greyed out and labelled `ADM暂禁`: the global force-all preference is temporarily ignored for object audio. Clicking once shows a toast: "全景声模式下全声道按钮临时失效，再点一次强制开启（不一定生效）"; a second click within 4 s sets a per-file override (`已强制`) that reloads the file. Switching files clears the override.
+- Even when forced, ADM object audio is left untouched (upmixing 25 object/bed channels is not meaningful and may not take effect); the log records `[ST][AllCh] ADM/Atmos: force-all requested but ignored`.
+- Fixed the "无法创建缓存目录: ... ch0.pcm is being used by another process" error when toggling force-all during progressive playback: a full decode now falls back to a separate `<hash>_full` cache directory when the progressive directory is still open, and the full-decode cache is also looked up there.
+
 ## v41.6 — Long-session stability (no unbounded accumulation)
 - Progressive decoder: a failed 15 s segment is no longer retried in a tight loop (it used to respawn ffmpeg for every channel and spam the log forever). Failures now back off (2/4/8/16/30 s), give up after 6 attempts and remove the partial segment; an explicit seek/play resets the retry state.
 - Decoded-PCM cache quota (16 GB) is now enforced during playback too: a background cleanup runs every 5 minutes, keeping the current file's cache, protecting directories written in the last 2 minutes, and counting each ADM export (`adm/<hash>`) as its own LRU entry.

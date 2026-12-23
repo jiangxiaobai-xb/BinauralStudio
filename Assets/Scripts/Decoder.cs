@@ -117,9 +117,9 @@ namespace SpatialTheater
             }
         }
 
-        public static bool TryGetCache(MediaInfo info, out string dir, out string[] pcmPaths, out int totalSamples)
+        public static bool TryGetCache(MediaInfo info, out string dir, out string[] pcmPaths, out int totalSamples, string suffix = "")
         {
-            dir = Path.Combine(CacheRoot, HashFor(info));
+            dir = Path.Combine(CacheRoot, HashFor(info) + suffix);
             pcmPaths = null;
             totalSamples = 0;
             string stamp = Path.Combine(dir, "cache.txt");
@@ -155,7 +155,8 @@ namespace SpatialTheater
             string dir;
             string[] cached;
             int cachedSamples;
-            if (TryGetCache(info, out dir, out cached, out cachedSamples))
+            if (TryGetCache(info, out dir, out cached, out cachedSamples) ||
+                TryGetCache(info, out dir, out cached, out cachedSamples, "_full"))
             {
                 result.ok = true;
                 result.dir = dir;
@@ -178,10 +179,21 @@ namespace SpatialTheater
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
                 Directory.CreateDirectory(dir);
             }
-            catch (Exception e)
+            catch
             {
-                result.error = "无法创建缓存目录: " + e.Message;
-                return result;
+                // v41.7: the normal cache dir may still be open by the previous progressive player
+                // (e.g. toggling "force all channels" while playing); use a separate full-decode dir.
+                dir = Path.Combine(CacheRoot, HashFor(info) + "_full");
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.CreateDirectory(dir);
+                }
+                catch (Exception e)
+                {
+                    result.error = "无法创建缓存目录: " + e.Message;
+                    return result;
+                }
             }
 
             // channelsplit wants the ffmpeg channel layout name.
@@ -346,10 +358,19 @@ namespace SpatialTheater
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
                 Directory.CreateDirectory(dir);
             }
-            catch (Exception e)
+            catch
             {
-                result.error = "无法创建缓存目录: " + e.Message;
-                return result;
+                dir = Path.Combine(CacheRoot, HashFor(info) + "_full");
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.CreateDirectory(dir);
+                }
+                catch (Exception e)
+                {
+                    result.error = "无法创建缓存目录: " + e.Message;
+                    return result;
+                }
             }
 
             var sb = new StringBuilder();

@@ -57,6 +57,12 @@ namespace SpatialTheater
         float cacheCleanupTimer = 0f;
         float memLogTimer = 0f;
         string lastDecodeDir;
+        // v41.7: ADM/Atmos temporarily ignores the global "force all channels" preference;
+        // a deliberate double-click can force it on for the current file only.
+        bool admForceAll = false;
+        string admForcePath = null;
+        public bool AdmForceAll { get { return admForceAll && !string.IsNullOrEmpty(lastPath) && string.Equals(lastPath, admForcePath, StringComparison.OrdinalIgnoreCase); } }
+        public bool IsAdmMode { get { return currentInfo != null && currentInfo.adm != null; } }
         public static bool verboseLog = false; // -stverbose: periodic [ST][Sync]/[ST][Level]/memory logs
         bool demoWalk = false;
         bool hasCamPose = false;
@@ -742,6 +748,18 @@ namespace SpatialTheater
             StartCoroutine(LoadRoutine(lastPath, false));
         }
 
+        /// <summary>v41.7: force "all channels" for the current ADM/Atmos file only (double-click override).</summary>
+        public void SetAdmForceAll(bool v)
+        {
+            admForceAll = v;
+            admForcePath = v ? lastPath : null;
+            Debug.Log("[ST][AllCh] ADM force override -> " + (v ? "ON (may not take effect)" : "OFF"));
+            if (string.IsNullOrEmpty(lastPath)) return;
+            resumeTime = engine.CurrentTime;
+            resumePlay = (engine.state == AudioEngine.State.Playing);
+            StartCoroutine(LoadRoutine(lastPath, false));
+        }
+
         /// <summary>v40: cycle to the next audio stream of the current file and reload (keeps position).</summary>
         public void CycleAudioTrack()
         {
@@ -784,6 +802,11 @@ namespace SpatialTheater
         IEnumerator LoadRoutine(string path, bool runSelfTest)
         {
             if (placer != null && placer.Active) placer.Exit();
+            if (!string.IsNullOrEmpty(admForcePath) && !string.Equals(path, admForcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                admForceAll = false;
+                admForcePath = null;
+            }
             busy = true;
             cancelDecode = false;
             errorText = "";
@@ -910,8 +933,10 @@ namespace SpatialTheater
 
             // v41: progressive segmented decode — start playing after the first 15 s segment
             // is ready (seconds instead of decoding the whole movie / reading the whole container)
+            bool admInput = decodeInfo.adm != null;
+            bool effForceAll = SettingsStore.Current.forceAllChannels && (!admInput || AdmForceAll);
             bool wantProgressive = !info.ambisonic &&
-                                   !SettingsStore.Current.forceAllChannels &&
+                                   !(effForceAll && !admInput) &&
                                    decodeInfo.duration > 0.1f && decodeInfo.channels > 0;
             if (wantProgressive)
             {
@@ -1064,7 +1089,7 @@ namespace SpatialTheater
                 }
                 if (channels == null) channels = ChannelLayout.BuildChannels(decodeInfo.layout, decodeInfo.channels);
                 string[] pcmPaths = dr.pcmPaths;
-                if (SettingsStore.Current.forceAllChannels)
+                if (effForceAll && !admInput)
                 {
                     ChannelInfo[] ec; string[] ep;
                     AllChannelUpmix.Expand(channels, pcmPaths, dr.dir, out ec, out ep);
@@ -1073,6 +1098,11 @@ namespace SpatialTheater
                         ec.Length, string.Join(" ", new List<ChannelInfo>(ec).ConvertAll(c => c.name).ToArray())));
                     channels = new List<ChannelInfo>(ec);
                     pcmPaths = ep;
+                }
+                else if (effForceAll && admInput)
+                {
+                    Debug.Log("[ST][AllCh] ADM/Atmos: force-all requested but ignored for object audio (channels=" +
+                        channels.Count + ") — may not take effect");
                 }
                 engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples, pcmStore);
                 pcmStore = null; // ownership transferred to engine (disposed on next ClearVoices)

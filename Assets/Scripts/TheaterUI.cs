@@ -153,6 +153,11 @@ namespace SpatialTheater
         readonly List<GameObject> rowHeaders = new List<GameObject>();
         bool objectsCollapsed = true;   // v41.5: ADM object channels grouped & collapsed by default
         int selected = 0;
+        // v41.7: ADM/Atmos "force all channels" is temporarily disabled; double-click forces it
+        bool allChArmed = false;
+        float allChArmTime = -10f;
+        string toastText = "";
+        float toastUntil = 0f;
 
         // ---- browser state
         bool browserOpen = false;
@@ -1389,8 +1394,38 @@ namespace SpatialTheater
         void OnAllChannelToggleValue(bool v)
         {
             if (controller == null) { RefreshAllChUI(); return; }
+            if (controller.IsAdmMode)
+            {
+                if (controller.AdmForceAll)
+                {
+                    if (!v) { allChArmed = false; controller.SetAdmForceAll(false); }
+                }
+                else
+                {
+                    if (allChArmed && Time.unscaledTime - allChArmTime <= 4f)
+                    {
+                        allChArmed = false;
+                        controller.SetAdmForceAll(true);
+                        ShowToast("已强制开启全声道（全景声下不一定生效）", 5f);
+                    }
+                    else
+                    {
+                        allChArmed = true;
+                        allChArmTime = Time.unscaledTime;
+                        ShowToast("当前为全景声/Atmos：全声道按钮临时失效\n再点一次强制开启（不一定生效）", 5f);
+                    }
+                }
+                RefreshAllChUI();
+                return;
+            }
             if (SettingsStore.Current.forceAllChannels != v) controller.ToggleForceAll();
             RefreshAllChUI();
+        }
+
+        public void ShowToast(string msg, float seconds = 5f)
+        {
+            toastText = msg ?? "";
+            toastUntil = Time.unscaledTime + Mathf.Max(0.5f, seconds);
         }
 
         void OnSeekPreview(float t)
@@ -1413,9 +1448,21 @@ namespace SpatialTheater
 
         void RefreshAllChUI()
         {
-            bool on = SettingsStore.Current.forceAllChannels;
-            if (allChToggle != null) allChToggle.SetOn(on, false);
-            if (allChLabel != null) allChLabel.color = on ? UiKit.TextMain : UiKit.TextDim;
+            bool adm = controller != null && controller.IsAdmMode;
+            bool forced = adm && controller.AdmForceAll;
+            bool on = adm ? forced : SettingsStore.Current.forceAllChannels;
+            if (adm && allChArmed && Time.unscaledTime - allChArmTime > 4f) allChArmed = false;
+            if (allChToggle != null)
+            {
+                allChToggle.SetOn(on, false);
+                allChToggle.SetDimmed(adm && !forced);
+            }
+            if (allChLabel != null)
+            {
+                allChLabel.fontSize = adm ? 12 : 13;
+                allChLabel.text = adm ? (forced ? "全声道 ALL CH · 已强制" : "全声道 ALL CH · ADM暂禁") : "全声道 ALL CH";
+                allChLabel.color = adm ? (forced ? UiKit.Orange : UiKit.TextDim) : (on ? UiKit.TextMain : UiKit.TextDim);
+            }
         }
 
         // 12 detents: 40..120 in 10 Hz steps, then 140/160/200
@@ -2422,14 +2469,16 @@ namespace SpatialTheater
                 ? (controller.currentInfo.path ?? "dv5") : null;
             if (dvKey != lastDvKey) { lastDvKey = dvKey; dvNoticeUntil = dvKey != null ? Time.unscaledTime + 8f : 0f; }
             bool dvShow = dvKey != null && Time.unscaledTime < dvNoticeUntil && controller != null && !controller.busy && string.IsNullOrEmpty(controller.errorText);
-            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText))) || dvShow;
+            bool toastShow = !string.IsNullOrEmpty(toastText) && Time.unscaledTime < toastUntil;
+            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText))) || dvShow || toastShow;
             statusBig.gameObject.SetActive(bigOn);
             if (bigOn)
             {
                 if (controller != null && !string.IsNullOrEmpty(controller.errorText)) statusBig.text = controller.errorText;
                 else if (controller != null && controller.busy) statusBig.text = controller.statusLine;
+                else if (toastShow) statusBig.text = toastText;
                 else statusBig.text = "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本";
-                statusBig.fontSize = controller != null && controller.busy ? 28 : (dvShow ? 22 : 28);
+                statusBig.fontSize = controller != null && controller.busy ? 28 : (dvShow || toastShow ? 22 : 28);
             }
 
             modeText.text = (ModeSwitcher.IsVR ? "模式: VR" : "模式: 桌面");
