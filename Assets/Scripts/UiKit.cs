@@ -103,8 +103,9 @@ namespace SpatialTheater
             if (_capsuleCache.TryGetValue(height, out sp) && sp != null) return sp;
             var tex = MakeTex(64, height, height * 0.5f);
             float b = height * 0.5f;
+            // border = (left, bottom, right, top): capsule only needs left/right slice borders
             sp = Sprite.Create(tex, new Rect(0, 0, 64, height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect,
-                new Vector4(b, b, 0f, 0f));
+                new Vector4(b, 0f, b, 0f));
             sp.name = "ui_capsule_" + height;
             _capsuleCache[height] = sp;
             return sp;
