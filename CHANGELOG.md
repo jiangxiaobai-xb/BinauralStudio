@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.1 — A/V sync controls + hold video while progressive audio waits
+- Experiments panel: new "音画同步 A/V SYNC (ms)" slider (-300..+1000 ms, persisted as `avVideoLeadMs` in settings v12). Positive values advance the video picture relative to the audio clock — use it to compensate VLC's 4K60 display latency (owner measured roughly 0.4-0.7 s on 飞驰人生3 DV 4K60).
+- When progressive audio is waiting for an undecoded segment (or finished/paused), the VLC video is now paused instead of running ahead, so resuming after a segment wait no longer leaves picture and sound out of sync.
+- Debug: `-stvidsnap` saves the current screen texture as PNG (colour diagnostics).
+
 ## v41.0 — Progressive (segmented) audio loading
 - Opening a movie no longer waits for the whole soundtrack to be decoded: the source is decoded on demand in 15-second segments (`PcmStore`), starting playback as soon as segment 0 is ready (seconds instead of scanning the whole 30 GB mkv container).
 - Background worker decodes the current segment + 2 ahead via ffmpeg input seeking (`-ss/-t` + channelsplit); seeking to an undecoded position just decodes that one segment, pauses briefly and resumes at the target time (with underrun protection).

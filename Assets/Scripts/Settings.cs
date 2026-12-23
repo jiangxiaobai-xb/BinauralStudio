@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 11;
+        public int version = 12;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -97,6 +97,8 @@ namespace SpatialTheater
         public bool sourceDirectivity = false;
         public float directivityWeight = 0.5f;
         public float directivityPower = 1.0f;
+        // v12: A/V sync compensation: positive value advances the video relative to the audio clock (ms).
+        public float avVideoLeadMs = 0f;
     }
 
     public static class SettingsStore
@@ -322,6 +324,7 @@ namespace SpatialTheater
             var sb = new StringBuilder();
             sb.Append("masterDb=").Append(d.masterDb.ToString("0.0"));
             sb.Append(" masterMuted=").Append(d.masterMuted ? "1" : "0");
+            sb.Append(" avLeadMs=").Append(d.avVideoLeadMs.ToString("0"));
             sb.Append(" bass=").Append(d.bassManagement ? "ON" : "OFF");
             sb.Append(" crossover=").Append(d.bassCrossover.ToString("0")).Append("Hz");
             sb.Append(" range=").Append(d.rangeScale.ToString("0.00")).Append("x");

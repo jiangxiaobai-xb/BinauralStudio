@@ -94,6 +94,25 @@ namespace SpatialTheater
             return false;
         }
 
+        /// <summary>Debug: read the current screen texture back into a PNG (for colour diagnostics).</summary>
+        public byte[] SnapshotPng()
+        {
+            Texture src = ScreenMaterial != null ? ScreenMaterial.mainTexture : null;
+            if (src == null) return null;
+            RenderTexture rt = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32);
+            RenderTexture prev = RenderTexture.active;
+            Graphics.Blit(src, rt);
+            RenderTexture.active = rt;
+            var tex = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0);
+            tex.Apply();
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            byte[] png = tex.EncodeToPNG();
+            Destroy(tex);
+            return png;
+        }
+
         public static bool IsVideoExtension(string path)
         {
             string e = (Path.GetExtension(path) ?? "").ToLowerInvariant();

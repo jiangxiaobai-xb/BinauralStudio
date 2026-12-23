@@ -49,8 +49,8 @@ namespace SpatialTheater
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
         UiToggle dirToggle;
-        UiSlider dirWeightBar, dirPowerBar;
-        Text dirWeightVal, dirPowerVal;
+        UiSlider dirWeightBar, dirPowerBar, avLeadBar;
+        Text dirWeightVal, dirPowerVal, avLeadVal;
 
         // ---- v40.2 key binding UI
         RectTransform keyOverlay;
@@ -532,7 +532,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 216f;
+            const float W = 560f, H = 268f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -564,7 +564,11 @@ namespace SpatialTheater
             dirPowerBar = UiKit.Slider(root, "DirPowerBar", 226, 124, 244, 30, 0f, 4f, OnDirPower);
             dirPowerVal = UiKit.Label(root, "DirPowerVal", "1.0", 13, 474, 124, 70, 30, UiKit.TextMain, TextAnchor.MiddleRight);
 
-            UiKit.Label(root, "DirInfo", "开启后：摆位模式 R 旋转手柄转动音箱，声场按朝向衰减（背对听者变小声）", 11, 16, 166, W - 32, 40, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "AvLeadLabel", "音画同步  A/V SYNC (ms)", 13, 16, 162, 210, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            avLeadBar = UiKit.Slider(root, "AvLeadBar", 226, 162, 244, 30, -300f, 1000f, OnAvLead);
+            avLeadVal = UiKit.Label(root, "AvLeadVal", "0", 13, 474, 162, 70, 30, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            UiKit.Label(root, "DirInfo", "声源方向：摆位模式 R 旋转手柄转动音箱按朝向衰减；音画同步：画面偏慢时调大（正值=画面提前）", 11, 16, 204, W - 32, 44, UiKit.TextFaint, TextAnchor.MiddleLeft);
             RefreshDirUI();
         }
 
@@ -594,6 +598,14 @@ namespace SpatialTheater
             Debug.Log("[ST][Dir] power=" + SettingsStore.Current.directivityPower.ToString("0.0"));
         }
 
+        void OnAvLead(float v)
+        {
+            SettingsStore.Current.avVideoLeadMs = Mathf.Round(Mathf.Clamp(v, -300f, 1000f));
+            SettingsStore.MarkDirty();
+            if (avLeadVal != null) avLeadVal.text = SettingsStore.Current.avVideoLeadMs.ToString("0");
+            Debug.Log("[ST][SyncCfg] avVideoLeadMs=" + SettingsStore.Current.avVideoLeadMs.ToString("0"));
+        }
+
         void RefreshDirUI()
         {
             SettingsData d = SettingsStore.Current;
@@ -602,6 +614,8 @@ namespace SpatialTheater
             if (dirPowerBar != null) dirPowerBar.SetValue(d.directivityPower);
             if (dirWeightVal != null) dirWeightVal.text = d.directivityWeight.ToString("0.00");
             if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
+            if (avLeadBar != null) avLeadBar.SetValue(d.avVideoLeadMs);
+            if (avLeadVal != null) avLeadVal.text = d.avVideoLeadMs.ToString("0");
         }
 
         void OnPresetClicked()

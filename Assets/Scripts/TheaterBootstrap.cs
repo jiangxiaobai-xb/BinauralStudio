@@ -23,7 +23,7 @@ namespace SpatialTheater
         public ScreenSurface screen;
         public LyricsView lyrics;
         public OceanScene oceanScene;
-        bool placeTest, placeVerify, ambiTest, trackTest, progSeekTest;
+        bool placeTest, placeVerify, ambiTest, trackTest, progSeekTest, vidSnapTest;
         public PlacementController placer;
 
         public bool busy;
@@ -268,6 +268,7 @@ namespace SpatialTheater
                 if (a == "-stambitest") { ambiTest = true; continue; }
                 if (a == "-sttracktest") { trackTest = true; continue; }
                 if (a == "-stprogseek") { progSeekTest = true; continue; }
+                if (a == "-stvidsnap") { vidSnapTest = true; continue; }
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
@@ -1134,6 +1135,7 @@ namespace SpatialTheater
             if (settingsTest) StartCoroutine(SettingsTestRoutine());
             if (bassTest) StartCoroutine(BassTestRoutine());
             if (progSeekTest) StartCoroutine(ProgSeekTestRoutine());
+            if (vidSnapTest) StartCoroutine(VidSnapRoutine());
             if (enterPlaceOnLoad) StartCoroutine(EnterPlacementSoon());
             if (!string.IsNullOrEmpty(pendingPath))
             {
@@ -1363,6 +1365,27 @@ namespace SpatialTheater
             Debug.Log("[ST][SettingsTest] end");
         }
 
+        /// <summary>-stvidsnap: save a PNG of the video screen texture after a few seconds.</summary>
+        IEnumerator VidSnapRoutine()
+        {
+            yield return new WaitForSeconds(6f);
+            try
+            {
+                byte[] png = screen.video.SnapshotPng();
+                string path = Path.Combine(Application.persistentDataPath, "snap.png");
+                if (png != null) File.WriteAllBytes(path, png);
+                Debug.Log(string.Format("[ST][VidSnap] wrote {0} bytes={1} videoTime={2:F2}s", path, png != null ? png.Length : 0, screen.video.Time));
+                if (png != null)
+                {
+                    var t = new Texture2D(2, 2);
+                    t.LoadImage(png);
+                    Color c = t.GetPixel(t.width / 2, t.height / 2);
+                    Debug.Log(string.Format("[ST][VidSnap] center=({0:F3},{1:F3},{2:F3}) size={3}x{4}", c.r, c.g, c.b, t.width, t.height));
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[ST][VidSnap] failed: " + e.Message); }
+        }
+
         /// <summary>-stprogseek: test progressive seek to a not-yet-decoded segment.</summary>
         IEnumerator ProgSeekTestRoutine()
         {
@@ -1422,7 +1445,7 @@ namespace SpatialTheater
 
             if (engine.state == AudioEngine.State.Playing && v.Opened && v.IsPrepared)
             {
-                double at = engine.CurrentTime;
+                double at = engine.CurrentTime + SettingsStore.Current.avVideoLeadMs / 1000.0;
                 if (!v.IsPlaying && !v.Ended)
                 {
                     // (re)start or resume: jump to the audio position first
@@ -1453,6 +1476,12 @@ namespace SpatialTheater
             }
             else if (engine.state == AudioEngine.State.Paused && v.Opened && v.IsPrepared)
             {
+                if (v.IsPlaying) v.Pause();
+            }
+            else if ((engine.state == AudioEngine.State.Ready || engine.state == AudioEngine.State.Loading || engine.state == AudioEngine.State.Idle)
+                     && v.Opened && v.IsPrepared)
+            {
+                // audio is waiting for a segment (progressive) or finished: hold the picture
                 if (v.IsPlaying) v.Pause();
             }
         }
