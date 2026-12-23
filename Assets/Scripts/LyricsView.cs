@@ -196,6 +196,20 @@ namespace SpatialTheater
                 new Color(1f, 1f, 1f, 0.36f), TextAnchor.MiddleRight);
             timeRText.font = lyricFont;
 
+            // v40.4: use a depth-tested UI shader so speakers in front of the screen occlude the lyrics plane
+            Shader depthShader = Shader.Find("SpatialTheater/UIDepth");
+            if (depthShader != null)
+            {
+                var uiMat = new Material(depthShader);
+                uiMat.name = "LyricsUIDepth";
+                foreach (var g in canvas.GetComponentsInChildren<Graphic>(true)) g.material = uiMat;
+                Debug.Log("[ST][Lyrics] depth-tested UI material applied (ZTest LEqual)");
+            }
+            else
+            {
+                Debug.LogWarning("[ST][Lyrics] SpatialTheater/UIDepth shader not found -> stock UI material (renders over 3D)");
+            }
+
             canvas.gameObject.SetActive(false);
         }
 
