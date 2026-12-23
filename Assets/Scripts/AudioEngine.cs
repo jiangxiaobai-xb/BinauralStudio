@@ -821,7 +821,9 @@ namespace SpatialTheater
                 // v41.7c: ADM object voices are animated from their keyframes, not fixed layout
                 // positions — leave them alone (otherwise reset teleports them to a default spot).
                 if (v.isObject) { skippedObjects++; continue; }
-                Vector3 def = ChannelLayout.PositionOf(v.info.name);
+                // v41.7d: ADM bed channels have metadata names (e.g. "Atmos_Bed_1·RoomCentricLeft"),
+                // not layout names — ChannelLayout.PositionOf would put them all at the fallback spot.
+                Vector3 def = v.adm != null ? v.adm.StaticPosition : ChannelLayout.PositionOf(v.info.name);
                 if (Vector3.Distance(def, v.info.position) > 0.0001f) changed++;
                 v.info.position = def;
             }
