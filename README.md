@@ -1,6 +1,6 @@
 # SpatialTheater
 
-> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.8_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.8/SpatialTheater_v41.8_win64.zip)（约 281 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
+> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.9_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.9/SpatialTheater_v41.9_win64.zip)（约 281 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
 > 全部版本：[Releases](https://github.com/jiangxiaobai-xb/SpatialTheater/releases)
 
 Windows / VR spatial-audio theater built with Unity 2022.3.
@@ -18,7 +18,7 @@ Windows / VR spatial-audio theater built with Unity 2022.3.
 
 ## Run
 
-Download `SpatialTheater_v41.8_win64.zip`, unzip, run `SpatialTheater.exe`.
+Download `SpatialTheater_v41.9_win64.zip`, unzip, run `SpatialTheater.exe`.
 
 Full manual (Chinese): [使用说明.md](使用说明.md)
 
