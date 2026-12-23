@@ -250,8 +250,9 @@ namespace SpatialTheater
             cb.pressedColor = new Color(0.62f, 0.62f, 0.62f, 1f);
             cb.selectedColor = Color.white;
             cb.disabledColor = new Color(0.6f, 0.6f, 0.6f, 0.5f);
-            cb.fadeDuration = 0.06f;
+            cb.fadeDuration = 0.12f;
             btn.colors = cb;
+            rt.gameObject.AddComponent<UiPressFx>();   // Apple-style hover/press scale animation
             var t = Label(rt, "Label", text ?? "", size, 0f, 0f, w, h, TextMain, TextAnchor.MiddleCenter, false, false);
             t.rectTransform.anchorMin = Vector2.zero;
             t.rectTransform.anchorMax = Vector2.one;
@@ -399,18 +400,53 @@ namespace SpatialTheater
         public Action<bool> onChanged;
 
         const float KnobInset = 2f;
+        const float AnimDur = 0.22f;
+        float anim = 1f;        // 0 = off position, 1 = on position (animated)
+        bool inited;
 
         public void SetOn(bool v, bool invoke = false)
         {
             on = v;
-            if (bg != null) bg.color = on ? UiKit.Green : UiKit.TrackBg;
+            if (!inited)
+            {
+                inited = true;
+                anim = on ? 1f : 0f;
+                Apply(anim);
+            }
+            else if (isActiveAndEnabled && gameObject.activeInHierarchy)
+            {
+                // animate toward the target in Update
+            }
+            else
+            {
+                anim = on ? 1f : 0f;
+                Apply(anim);
+            }
+            if (invoke && onChanged != null) onChanged(on);
+        }
+
+        void Apply(float t)
+        {
+            // smoothstep ease for position, linear-ish for color
+            float e = t * t * (3f - 2f * t);
+            if (bg != null) bg.color = Color.Lerp(UiKit.TrackBg, UiKit.Green, t);
             if (knob != null)
             {
                 float w = ((RectTransform)transform).rect.width;
                 float kw = knob.sizeDelta.x;
-                knob.anchoredPosition = new Vector2(on ? w - KnobInset - kw : KnobInset, 0f);
+                float x = Mathf.Lerp(KnobInset, w - KnobInset - kw, e);
+                knob.anchoredPosition = new Vector2(x, 0f);
             }
-            if (invoke && onChanged != null) onChanged(on);
+        }
+
+        void Update()
+        {
+            float target = on ? 1f : 0f;
+            if (Mathf.Abs(anim - target) > 0.0005f)
+            {
+                anim = Mathf.MoveTowards(anim, target, Time.unscaledDeltaTime / AnimDur);
+                Apply(anim);
+            }
         }
 
         public void OnPointerClick(PointerEventData e)
@@ -420,8 +456,33 @@ namespace SpatialTheater
         }
     }
 
+    /// <summary>Apple-style press animation: gentle hover growth, springy press squish.</summary>
+    public class UiPressFx : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
+    {
+        bool hover, down;
+        float cur = 1f;
+        const float HoverScale = 1.025f;
+        const float PressScale = 0.955f;
+        const float Speed = 14f;
+
+        public void OnPointerEnter(PointerEventData e) { hover = true; }
+        public void OnPointerExit(PointerEventData e) { hover = false; down = false; }
+        public void OnPointerDown(PointerEventData e) { down = true; }
+        public void OnPointerUp(PointerEventData e) { down = false; }
+
+        void OnDisable() { hover = false; down = false; cur = 1f; transform.localScale = Vector3.one; }
+
+        void Update()
+        {
+            float target = down ? PressScale : (hover ? HoverScale : 1f);
+            cur = Mathf.Lerp(cur, target, 1f - Mathf.Exp(-Speed * Time.unscaledDeltaTime));
+            if (Mathf.Abs(cur - target) < 0.0002f) cur = target;
+            transform.localScale = new Vector3(cur, cur, 1f);
+        }
+    }
+
     /// <summary>Thin-track slider with round thumb. Hit area = full RectTransform height (>= 32 px).</summary>
-    public class UiSlider : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public class UiSlider : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, IPointerEnterHandler, IPointerExitHandler
     {
         public RectTransform fill;
         public RectTransform knob;
@@ -435,8 +496,13 @@ namespace SpatialTheater
 
         RectTransform rt;
         float lastWidth = -1f;
+        bool hover;
+        float knobScale = 1f;
 
         void Awake() { rt = (RectTransform)transform; }
+
+        public void OnPointerEnter(PointerEventData e) { hover = true; }
+        public void OnPointerExit(PointerEventData e) { hover = false; }
 
         public void SetValue(float v)
         {
@@ -451,6 +517,14 @@ namespace SpatialTheater
             {
                 lastWidth = w;
                 Refresh();
+            }
+            // Apple-style thumb feedback: grow on hover / while dragging
+            if (knob != null)
+            {
+                float target = dragging ? 1.22f : (hover ? 1.10f : 1f);
+                knobScale = Mathf.Lerp(knobScale, target, 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime));
+                if (Mathf.Abs(knobScale - target) < 0.0002f) knobScale = target;
+                knob.localScale = new Vector3(knobScale, knobScale, 1f);
             }
         }
 
