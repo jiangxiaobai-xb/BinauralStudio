@@ -62,4 +62,4 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 
 BSD 3-Clause — see [LICENSE](LICENSE).
 
-The prebuilt release archive bundles FFmpeg (GPLv3) and Steam Audio (Apache-2.0), so the **archive** is distributed under GPLv3 with respect to FFmpeg — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The prebuilt release archive bundles FFmpeg/oadec (GPLv3, standalone executables aggregated with the app) and Steam Audio (Apache-2.0). SpatialTheater itself remains BSD 3-Clause; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [GPL_SOURCE_OFFER.md](GPL_SOURCE_OFFER.md).

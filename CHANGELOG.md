@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.11 — Docs consistency fix
+- Fixed leftover wording in `README.md` and the Chinese manual that still described the whole archive as GPLv3; both now state FFmpeg/oadec are standalone GPLv3 executables aggregated with the BSD 3-Clause app.
+- No code changes.
+
 ## v41.10 — License changed to BSD 3-Clause
 - SpatialTheater's own code is now licensed under the BSD 3-Clause License (was MIT): keep the copyright/list/disclaimer in redistributions, and do not use the project or contributors' names to endorse derived products.
 - Updated `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md` and the Chinese manual; the prebuilt package ships the new license automatically.
