@@ -80,6 +80,12 @@ namespace SpatialTheater
         float resumeTime = -1f;
         bool resumePlay = false;
         bool enterPlaceOnLoad = false;
+        // v41.13: first-run guide + built-in channel location diagnostic
+        bool diagnosticActive = false;
+        bool diagnosticLoading = false;
+        bool diagnosticSawPlayback = false;
+        bool diagnosticMode = false;
+        public bool DiagnosticActive { get { return diagnosticActive; } }
 
         void Awake()
         {
@@ -321,6 +327,14 @@ namespace SpatialTheater
                 {
                     Debug.Log("[ST] No input file on command line; press O to browse.");
                 }
+            }
+
+            // v41.13: first-run guide (skip for automated/CLI test modes)
+            bool suppressGuide = selfTest || settingsTest || bassTest || placeTest || placeVerify || ambiTest || trackTest || progSeekTest || vidSnapTest || demoWalk;
+            if (!SettingsStore.Current.firstRunDone && !suppressGuide && ui != null)
+            {
+                Debug.Log("[ST][Guide] first run -> show welcome guide");
+                ui.ShowGuideOverlay();
             }
 
             if (SettingsStore.Current.screenMode == "window")
@@ -1067,9 +1081,7 @@ namespace SpatialTheater
                 if (summonOnStart) ui.SummonPanel();
                 busy = false;
                 statusLine = "";
-                SettingsStore.Current.lastFile = path;
-                SettingsStore.Current.lastPosition = 0f;
-                SettingsStore.MarkDirty();
+                if (!diagnosticMode) { SettingsStore.Current.lastFile = path; SettingsStore.Current.lastPosition = 0f; SettingsStore.MarkDirty(); }
                 Debug.Log(string.Format(
                     "[ST][Ambi] decode order={0} srcChannels={1} streamChannels=4 (FOA) frames={2} length={3:F2}s layout=ambix mode=SteamAudioAmbisonicSource spatialize=1 rotateWithCamera=1",
                     info.ambiOrder, info.channels, dr.totalSamples, dr.totalSamples / 48000f));
@@ -1140,9 +1152,7 @@ namespace SpatialTheater
                 if (summonOnStart) ui.SummonPanel();
                 busy = false;
                 statusLine = "";
-                SettingsStore.Current.lastFile = path;
-                SettingsStore.Current.lastPosition = 0f;
-                SettingsStore.MarkDirty();
+                if (!diagnosticMode) { SettingsStore.Current.lastFile = path; SettingsStore.Current.lastPosition = 0f; SettingsStore.MarkDirty(); }
 
                 var sb = new System.Text.StringBuilder();
                 for (int i = 0; i < channels.Count; i++)
@@ -1506,9 +1516,107 @@ namespace SpatialTheater
             Debug.Log("[ST][BassTest] end");
         }
 
+        // ---------------- v41.13: first-run guide + channel diagnostic ----------------
+        public void OnGuideStart()
+        {
+            SettingsStore.Current.firstRunDone = true;
+            SettingsStore.MarkDirty();
+            if (ui != null) ui.HideGuideOverlay();
+            StartDiagnostic();
+        }
+
+        public void OnGuideSkip()
+        {
+            SettingsStore.Current.firstRunDone = true;
+            SettingsStore.MarkDirty();
+            if (ui != null) ui.HideGuideOverlay();
+            RestoreCursorAfterOverlay();
+            Debug.Log("[ST][Guide] skipped by user");
+        }
+
+        public void StartDiagnostic()
+        {
+            if (diagnosticActive) return;
+            string wav = DiagnosticTest.EnsureWav();
+            if (string.IsNullOrEmpty(wav) || !File.Exists(wav))
+            {
+                if (ui != null) ui.HideDiagnosticOverlay();
+                return;
+            }
+            diagnosticActive = true;
+            diagnosticLoading = true;
+            diagnosticSawPlayback = false;
+            diagnosticMode = true;
+            if (ui != null)
+            {
+                ui.HideGuideOverlay();
+                ui.ShowDiagnosticOverlay();
+                ui.UpdateDiagnosticOverlay(0, 0f, true);
+            }
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            Debug.Log("[ST][Diag] start: " + wav);
+            if (busy) { cancelDecode = true; pendingPath = wav; }
+            else StartCoroutine(LoadRoutine(wav, false));
+        }
+
+        public void CancelDiagnostic()
+        {
+            if (!diagnosticActive) return;
+            FinishDiagnostic();
+        }
+
+        void UpdateDiagnostic()
+        {
+            if (!diagnosticActive) return;
+            if (Input.GetKeyDown(KeyCode.Escape)) { FinishDiagnostic(); return; }
+            if (diagnosticLoading)
+            {
+                if (busy) return;
+                diagnosticLoading = false;
+            }
+            if (engine == null || ui == null) return;
+            if (engine.state == AudioEngine.State.Playing) diagnosticSawPlayback = true;
+            float t = engine.CurrentTime;
+            float total = DiagnosticTest.SlotDuration * DiagnosticTest.ChannelCount;
+            if (diagnosticSawPlayback && (t >= total - 0.06f || (engine.state == AudioEngine.State.Idle && t > 0.2f)))
+            {
+                FinishDiagnostic();
+                return;
+            }
+            if (!diagnosticSawPlayback)
+            {
+                ui.UpdateDiagnosticOverlay(0, 0f, true);
+                return;
+            }
+            int idx = Mathf.Clamp(Mathf.FloorToInt(t / DiagnosticTest.SlotDuration), 0, DiagnosticTest.ChannelCount - 1);
+            float within = t - idx * DiagnosticTest.SlotDuration;
+            ui.UpdateDiagnosticOverlay(idx, within, false);
+        }
+
+        void FinishDiagnostic()
+        {
+            diagnosticActive = false;
+            diagnosticLoading = false;
+            diagnosticSawPlayback = false;
+            diagnosticMode = false;
+            if (engine != null && (engine.state == AudioEngine.State.Playing || engine.state == AudioEngine.State.Paused)) engine.Stop();
+            if (ui != null) ui.HideDiagnosticOverlay();
+            RestoreCursorAfterOverlay();
+            Debug.Log("[ST][Diag] finished/canceled");
+        }
+
+        void RestoreCursorAfterOverlay()
+        {
+            if (Screen.fullScreen) { }
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
         void Update()
         {
             SettingsStore.Tick();
+            UpdateDiagnostic();
             UpdateTransport();
             UpdateSubtitle();
             if (screen != null) screen.hidePlaceholder = (lyrics != null && lyrics.Visible);

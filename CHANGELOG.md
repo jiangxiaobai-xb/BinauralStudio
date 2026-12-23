@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.13 — First-run guide + built-in 5.1 channel diagnostic
+- First launch now shows a 3-line welcome guide (headphones recommended, upcoming 6-channel location test, what to check if directions feel wrong) with "开始声道诊断" / "跳过" buttons (Enter starts, Esc skips). Dismissing marks the guide as done (`firstRunDone`, settings v14) so it only appears once; automated test flags suppress it.
+- Built-in "声道诊断" (also a button in the EXPERIMENTS panel): generates a local 5.1 test WAV (FL/FR/FC/LFE/BL/BR each with a distinct tone in its own 2-second slot) and plays it through the normal spatial pipeline while a bottom-of-screen overlay shows "3 / 6 · 中置 FC" plus "应来自屏幕正前方、正中间" and a progress bar. ESC exits; the diagnostic does not overwrite the last-file resume setting or the playlist.
+
 ## v41.12c — Room material option popup
 - Clicking wall/floor/ceiling material buttons now opens a 7-option popup list (each option labelled with its approximate reflection %) instead of cycling blindly; added a "恢复默认材质" button (Plaster wall / Carpet floor / Plaster ceiling).
 

@@ -165,6 +165,10 @@ namespace SpatialTheater
         Canvas toastOverlay;
         Text toastOverlayText;
         RectTransform toastOverlayBarFill;
+        // v41.13: first-run guide + channel diagnostic overlays
+        Canvas guideOverlay, diagOverlay;
+        Text diagTitleText, diagHintText, diagSubText;
+        RectTransform diagBarFill;
 
         // ---- browser state
         bool browserOpen = false;
@@ -203,6 +207,8 @@ namespace SpatialTheater
             controller = ctl;
             BuildMixer();
             BuildToastOverlay();
+            BuildGuideOverlay();
+            BuildDiagnosticOverlay();
             BuildKeyOverlay();
             BuildBrowser();
             BuildCrossoverPanel();
@@ -310,6 +316,153 @@ namespace SpatialTheater
             toastOverlay = cv;
             toastOverlayText = t;
             go.SetActive(false);
+        }
+
+        void BuildGuideOverlay()
+        {
+            var go = new GameObject("GuideOverlay", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var cv = go.GetComponent<Canvas>();
+            cv.renderMode = RenderMode.ScreenSpaceOverlay;
+            cv.sortingOrder = 3000;
+            var sc = go.GetComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920f, 1080f);
+            sc.matchWidthOrHeight = 0.5f;
+            var dimGo = new GameObject("Dim", typeof(RectTransform), typeof(Image));
+            dimGo.transform.SetParent(go.transform, false);
+            var drt = (RectTransform)dimGo.transform;
+            drt.anchorMin = Vector2.zero; drt.anchorMax = Vector2.one;
+            drt.offsetMin = Vector2.zero; drt.offsetMax = Vector2.zero;
+            var dim = dimGo.GetComponent<Image>();
+            dim.color = new Color(0f, 0f, 0f, 0.55f);
+            dim.raycastTarget = true;
+
+            var cardGo = new GameObject("Card", typeof(RectTransform), typeof(Image));
+            cardGo.transform.SetParent(go.transform, false);
+            var crt = (RectTransform)cardGo.transform;
+            crt.anchorMin = crt.anchorMax = new Vector2(0.5f, 0.5f);
+            crt.pivot = new Vector2(0.5f, 0.5f);
+            crt.sizeDelta = new Vector2(860f, 360f);
+            crt.anchoredPosition = Vector2.zero;
+            var cimg = cardGo.GetComponent<Image>();
+            cimg.sprite = UiKit.Capsule(20);
+            cimg.type = Image.Type.Sliced;
+            cimg.color = new Color(0.055f, 0.065f, 0.09f, 0.98f);
+            cimg.raycastTarget = true;
+
+            UiKit.Label(crt, "Title", "欢迎使用 SpatialTheater", 28, 40, 24, 780, 44, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            UiKit.Label(crt, "L1", "1. 建议戴耳机体验（桌面默认双耳 HRTF 空间音频）。", 18, 40, 88, 780, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            UiKit.Label(crt, "L2", "2. 接下来依次播放 6 个声道定位音，请按屏幕提示听方向。", 18, 40, 126, 780, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            UiKit.Label(crt, "L3", "3. 如果方向不对，可先在「实验玩法」检查房间材质、混响和声源方向。", 18, 40, 164, 780, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            UiKit.Label(crt, "Note", "以后可在「实验玩法」面板点「声道诊断」重新播放。", 14, 40, 204, 780, 26, UiKit.TextDim, TextAnchor.MiddleLeft);
+
+            UiKit.Button(crt, "Start", "开始声道诊断", 16, 40, 272, 240, 48, delegate { if (controller != null) controller.OnGuideStart(); });
+            UiKit.Button(crt, "Skip", "跳过", 15, 296, 272, 120, 48, delegate { if (controller != null) controller.OnGuideSkip(); });
+            guideOverlay = cv;
+            go.SetActive(false);
+        }
+
+        void BuildDiagnosticOverlay()
+        {
+            var go = new GameObject("DiagnosticOverlay", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var cv = go.GetComponent<Canvas>();
+            cv.renderMode = RenderMode.ScreenSpaceOverlay;
+            cv.sortingOrder = 2600;
+            var sc = go.GetComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920f, 1080f);
+            sc.matchWidthOrHeight = 0.5f;
+
+            var bgGo = new GameObject("Bg", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(go.transform, false);
+            var brt = (RectTransform)bgGo.transform;
+            brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 0.16f);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.sizeDelta = new Vector2(1100f, 150f);
+            var img = bgGo.GetComponent<Image>();
+            img.sprite = UiKit.Capsule(24);
+            img.type = Image.Type.Sliced;
+            img.color = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+            img.raycastTarget = false;
+
+            diagTitleText = UiKit.Label(bgGo.transform, "Title", "", 30, 28, 14, 1044, 40, UiKit.TextMain, TextAnchor.MiddleCenter, false, true);
+            diagHintText = UiKit.Label(bgGo.transform, "Hint", "", 21, 28, 58, 1044, 32, new Color(1f, 0.86f, 0.45f, 1f), TextAnchor.MiddleCenter);
+            diagSubText = UiKit.Label(bgGo.transform, "Sub", "", 14, 28, 90, 1044, 22, UiKit.TextDim, TextAnchor.MiddleCenter);
+
+            var barBgGo = new GameObject("BarBg", typeof(RectTransform));
+            barBgGo.transform.SetParent(bgGo.transform, false);
+            var bbrt = (RectTransform)barBgGo.transform;
+            bbrt.anchorMin = new Vector2(0f, 0f);
+            bbrt.anchorMax = new Vector2(1f, 0f);
+            bbrt.pivot = new Vector2(0.5f, 0f);
+            bbrt.offsetMin = new Vector2(48f, 18f);
+            bbrt.offsetMax = new Vector2(-48f, 23f);
+            var bb = barBgGo.AddComponent<Image>();
+            bb.color = new Color(1f, 1f, 1f, 0.14f);
+            bb.raycastTarget = false;
+            var fillGo = new GameObject("Fill", typeof(RectTransform));
+            fillGo.transform.SetParent(barBgGo.transform, false);
+            diagBarFill = (RectTransform)fillGo.transform;
+            diagBarFill.anchorMin = new Vector2(0f, 0f);
+            diagBarFill.anchorMax = new Vector2(0f, 1f);
+            diagBarFill.offsetMin = Vector2.zero; diagBarFill.offsetMax = Vector2.zero;
+            var fill = fillGo.AddComponent<Image>();
+            fill.color = new Color(1f, 0.86f, 0.45f, 1f);
+            fill.raycastTarget = false;
+
+            diagOverlay = cv;
+            go.SetActive(false);
+        }
+
+        public void ShowGuideOverlay()
+        {
+            if (guideOverlay == null) return;
+            guideOverlay.gameObject.SetActive(true);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        public void HideGuideOverlay()
+        {
+            if (guideOverlay != null) guideOverlay.gameObject.SetActive(false);
+        }
+
+        public void ShowDiagnosticOverlay()
+        {
+            if (guideOverlay != null) guideOverlay.gameObject.SetActive(false);
+            if (diagOverlay != null) diagOverlay.gameObject.SetActive(true);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        public void HideDiagnosticOverlay()
+        {
+            if (diagOverlay != null) diagOverlay.gameObject.SetActive(false);
+        }
+
+        public void UpdateDiagnosticOverlay(int idx, float within, bool waiting)
+        {
+            if (diagOverlay == null || !diagOverlay.gameObject.activeSelf) return;
+            if (waiting)
+            {
+                if (diagTitleText != null) diagTitleText.text = "声道诊断 · 准备中…";
+                if (diagHintText != null) diagHintText.text = "即将依次播放 6 个声道定位音，请戴好耳机并注意听方向";
+                if (diagSubText != null) diagSubText.text = "ESC 退出";
+                if (diagBarFill != null) { diagBarFill.anchorMin = new Vector2(0f, 0f); diagBarFill.anchorMax = new Vector2(0f, 1f); }
+                return;
+            }
+            idx = Mathf.Clamp(idx, 0, DiagnosticTest.ChannelCount - 1);
+            if (diagTitleText != null)
+                diagTitleText.text = (idx + 1) + " / " + DiagnosticTest.ChannelCount + " · " + DiagnosticTest.Names[idx];
+            if (diagHintText != null) diagHintText.text = DiagnosticTest.Hints[idx];
+            if (diagSubText != null) diagSubText.text = "每声道 2 秒 · 听声音方向是否与提示一致 · ESC 退出";
+            if (diagBarFill != null)
+            {
+                float frac = (idx + Mathf.Clamp01(within / DiagnosticTest.SlotDuration)) / DiagnosticTest.ChannelCount;
+                diagBarFill.anchorMin = new Vector2(0f, 0f);
+                diagBarFill.anchorMax = new Vector2(Mathf.Clamp01(frac), 1f);
+                diagBarFill.offsetMin = Vector2.zero; diagBarFill.offsetMax = Vector2.zero;
+            }
         }
 
         void BuildMixer()
@@ -615,7 +768,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 590f;
+            const float W = 560f, H = 620f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -693,6 +846,7 @@ namespace SpatialTheater
 
             UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质选择后重建 Steam Audio 声学网格、立即生效。", 11, 16, 478, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
             UiKit.Button(root, "RoomDefaultBtn", "恢复默认材质", 12, 392, 372, 152, 28, OnRoomDefaultClicked);
+            UiKit.Button(root, "DiagBtn", "声道诊断", 13, 392, 536, 152, 30, delegate { if (controller != null) { HideGuideOverlay(); controller.StartDiagnostic(); } });
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
@@ -2583,6 +2737,15 @@ namespace SpatialTheater
                     if (toastOverlay.gameObject.activeSelf != tshow) toastOverlay.gameObject.SetActive(tshow);
                 }
             }
+            if (guideOverlay != null && guideOverlay.gameObject.activeSelf)
+            {
+                if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+                { if (controller != null) controller.OnGuideStart(); return; }
+                if (Input.GetKeyDown(KeyCode.Escape))
+                { if (controller != null) controller.OnGuideSkip(); return; }
+                return;
+            }
+            if (controller != null && controller.DiagnosticActive) return;
             if (engine == null) return;
 
             if (netReady) PollNetResult();
