@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.3 — Faster Atmos export + progressive ADM playback
+- Atmos export now pipes ffmpeg's elementary-stream output straight into oadec's stdin (`-` input), so stripping and ADM decoding overlap instead of running back-to-back; the temporary `.eac3/.thd` file is no longer written. On an 8 GB 1 h 4K episode: ~96 s total instead of ~158 s (dump 96 s + oadec 62 s). Fallback to the old two-step file mode if the pipe fails.
+- ADM (Atmos) playback now uses the progressive segmented PcmStore as well: playback starts after the first two 15 s segments (~30 s) instead of fully decoding the entire 25-channel ADM WAV (previously up to ~17 GB / minutes for a 1 h episode).
+- Note: the export still has to read the whole mkv once (Matroska has no per-track index), so first-time export time is I/O bound by the size of the video file; the result is cached and subsequent opens are instant.
+
 ## v41.2 — Start-up buffering, wait for video, Dolby Vision notice
 - Progressive loading now pre-buffers the first two 15 s segments (30 s) before starting playback, avoiding the start-up stutter while later segments are still being decoded.
 - Audio playback waits until the VLC video output is prepared (max 6 s), so picture and sound start together (previously audio played immediately while VLC was still opening/seeking the file on a network share, which showed up as a large A/V delay).

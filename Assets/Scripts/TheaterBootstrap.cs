@@ -904,7 +904,7 @@ namespace SpatialTheater
 
             // v41: progressive segmented decode — start playing after the first 15 s segment
             // is ready (seconds instead of decoding the whole movie / reading the whole container)
-            bool wantProgressive = decodeInfo.adm == null && !info.ambisonic &&
+            bool wantProgressive = !info.ambisonic &&
                                    !SettingsStore.Current.forceAllChannels &&
                                    decodeInfo.duration > 0.1f && decodeInfo.channels > 0;
             if (wantProgressive)

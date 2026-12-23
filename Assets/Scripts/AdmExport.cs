@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,8 +9,9 @@ namespace SpatialTheater
 {
     /// <summary>
     /// v40.9: automatic Atmos (E-AC-3 JOC / TrueHD) -> ADM BWF export via ffmpeg + oadec.
-    /// ffmpeg strips the selected audio stream to a raw elementary stream, then
-    /// oadec.exe decode --format adm writes a 25ch ADM BWF (axml/chna) that AdmBwf parses.
+    /// v41.3: ffmpeg (strip elementary stream) is piped straight into oadec's stdin, so the
+    /// two stages overlap instead of running back-to-back (and no 300 MB+ stream file is
+    /// written). Falls back to the old two-file path if the pipe fails.
     /// The exported WAV is cached under %TEMP%/SpatialTheater/adm/<hash>/adm.wav.
     /// </summary>
     public static class AdmExport
@@ -85,40 +87,27 @@ namespace SpatialTheater
                 return null;
             }
 
-            // ---- 1) strip the selected audio stream to a raw elementary stream
-            bool truehd = string.Equals(info.codec, "truehd", StringComparison.OrdinalIgnoreCase);
-            string streamPath = Path.Combine(dir, truehd ? "stream.thd" : "stream.eac3");
-            if (!File.Exists(streamPath) || new FileInfo(streamPath).Length < 1024)
-            {
-                if (status != null) status("剥离 Atmos 音轨…");
-                string args = "-hide_banner -v error -nostats -y -i " + MediaProbe.Quote(info.path) +
-                              " -map 0:a:" + audioOrdinal + " -vn -sn -dn -c:a copy -f " + (truehd ? "truehd" : "eac3") +
-                              " " + MediaProbe.Quote(streamPath);
-                string stdout, stderr;
-                bool canceled;
-                int code = MediaProbe.Run(MediaProbe.FfmpegExe, args, 1800000, null, out stdout, out stderr, shouldCancel, out canceled);
-                if (canceled) { error = "已取消"; return null; }
-                if (code != 0 || !File.Exists(streamPath) || new FileInfo(streamPath).Length < 1024)
-                {
-                    error = "剥离音轨失败(" + code + "): " + Trim(stderr, 400);
-                    return null;
-                }
-            }
-
-            // ---- 2) oadec: elementary stream -> ADM BWF (object presentation, 25ch)
-            if (status != null) status("导出 ADM 对象数据…");
             string outBase = Path.Combine(dir, "adm");
-            string oargs = "decode --format adm -p 3 -o " + MediaProbe.Quote(outBase) + " " + MediaProbe.Quote(streamPath);
+            bool truehd = string.Equals(info.codec, "truehd", StringComparison.OrdinalIgnoreCase);
+            string ffInputArgs = "-hide_banner -v error -nostats -y -i " + MediaProbe.Quote(info.path) +
+                                 " -map 0:a:" + audioOrdinal + " -vn -sn -dn -c:a copy -f " + (truehd ? "truehd" : "eac3");
+            string oadecArgs = "decode --format adm -p 3 -o " + MediaProbe.Quote(outBase) + " -";
+
+            if (status != null) status("剥离音轨并导出 ADM（首次 1–2 分钟，之后秒开）…");
+            bool canceled;
+            bool ok = RunPipe(ffInputArgs, oadecArgs, shouldCancel, out error, out canceled);
+            if (canceled) { error = "已取消"; return null; }
+            if (!ok)
             {
-                string stdout, stderr;
-                bool canceled;
-                int code = MediaProbe.Run(OadecExe, oargs, 3600000, null, out stdout, out stderr, shouldCancel, out canceled);
+                UnityEngine.Debug.LogWarning("[ST][ADM] pipe export failed (" + error + ") -> fallback to file mode");
+                if (status != null) status("剥离 Atmos 音轨…");
+                ok = RunFileMode(ffInputArgs, outBase, streamPathFor(dir, truehd), shouldCancel, out error, out canceled);
                 if (canceled) { error = "已取消"; return null; }
-                if (code != 0)
-                {
-                    error = "oadec 导出失败(" + code + "): " + Trim(stderr, 400);
-                    return null;
-                }
+            }
+            if (!ok)
+            {
+                if (string.IsNullOrEmpty(error)) error = "ADM 导出失败";
+                return null;
             }
             if (!File.Exists(wav) || new FileInfo(wav).Length < 4096)
             {
@@ -130,8 +119,122 @@ namespace SpatialTheater
                 error = "ADM 元数据解析失败";
                 return null;
             }
-            try { File.Delete(streamPath); } catch { }
             return wav;
+        }
+
+        static string streamPathFor(string dir, bool truehd)
+        {
+            return Path.Combine(dir, truehd ? "stream.thd" : "stream.eac3");
+        }
+
+        static void KillSafe(Process p)
+        {
+            try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+        }
+
+        /// <summary>ffmpeg writes the elementary stream to stdout, copied straight into oadec's stdin.</summary>
+        static bool RunPipe(string ffInputArgs, string oadecArgs, Func<bool> shouldCancel, out string error, out bool canceled)
+        {
+            error = null; canceled = false;
+            Process pf = null, po = null;
+            try
+            {
+                var psiF = new ProcessStartInfo(MediaProbe.FfmpegExe, ffInputArgs + " pipe:1")
+                {
+                    UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                var psiO = new ProcessStartInfo(OadecExe, oadecArgs)
+                {
+                    UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+                    RedirectStandardError = true, CreateNoWindow = true
+                };
+                pf = Process.Start(psiF);
+                po = Process.Start(psiO);
+                if (pf == null || po == null) { error = "无法启动 ffmpeg/oadec"; return false; }
+
+                var fErrTask = pf.StandardError.ReadToEndAsync();
+                var oErrTask = po.StandardError.ReadToEndAsync();
+                var oOutTask = po.StandardOutput.ReadToEndAsync();
+
+                Stream src = pf.StandardOutput.BaseStream;
+                Stream dst = po.StandardInput.BaseStream;
+                byte[] buf = new byte[131072];
+                bool stop = false;
+                while (!stop)
+                {
+                    if (shouldCancel != null && shouldCancel()) { canceled = true; break; }
+                    int n = src.Read(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    dst.Write(buf, 0, n);
+                }
+                try { dst.Flush(); } catch { }
+                try { po.StandardInput.Close(); } catch { }
+                if (canceled)
+                {
+                    KillSafe(pf); KillSafe(po);
+                    error = "已取消";
+                    return false;
+                }
+
+                // wait for both processes (oadec writes the big WAV, so this can take a while)
+                var sw = Stopwatch.StartNew();
+                while (!po.HasExited)
+                {
+                    if (shouldCancel != null && shouldCancel())
+                    {
+                        canceled = true; KillSafe(pf); KillSafe(po); error = "已取消"; return false;
+                    }
+                    if (sw.ElapsedMilliseconds > 3600000L) { KillSafe(pf); KillSafe(po); error = "导出超时"; return false; }
+                    po.WaitForExit(200);
+                }
+                if (!pf.HasExited) pf.WaitForExit(5000);
+                string oerr = ""; try { oerr = oErrTask.Result; } catch { }
+                string ferr = ""; try { ferr = fErrTask.Result; } catch { }
+                if (po.ExitCode != 0)
+                {
+                    error = "oadec 导出失败(" + po.ExitCode + "): " + Trim(string.IsNullOrEmpty(oerr) ? ferr : oerr, 300);
+                    return false;
+                }
+                // ffmpeg may report a broken pipe if oadec stopped early; oadec's success is what matters
+                return true;
+            }
+            catch (Exception e)
+            {
+                KillSafe(pf); KillSafe(po);
+                error = "管道导出异常: " + e.Message;
+                return false;
+            }
+            finally
+            {
+                try { if (pf != null) pf.Dispose(); } catch { }
+                try { if (po != null) po.Dispose(); } catch { }
+            }
+        }
+
+        /// <summary>Legacy two-step fallback: strip to a temp file, then run oadec on it.</summary>
+        static bool RunFileMode(string ffInputArgs, string outBase, string streamPath, Func<bool> shouldCancel, out string error, out bool canceled)
+        {
+            error = null; canceled = false;
+            if (!File.Exists(streamPath) || new FileInfo(streamPath).Length < 1024)
+            {
+                string args = ffInputArgs + " " + MediaProbe.Quote(streamPath);
+                string stdout, stderr;
+                int code = MediaProbe.Run(MediaProbe.FfmpegExe, args, 1800000, null, out stdout, out stderr, shouldCancel, out canceled);
+                if (canceled) { error = "已取消"; return false; }
+                if (code != 0 || !File.Exists(streamPath) || new FileInfo(streamPath).Length < 1024)
+                {
+                    error = "剥离音轨失败(" + code + "): " + Trim(stderr, 400);
+                    return false;
+                }
+            }
+            string oargs = "decode --format adm -p 3 -o " + MediaProbe.Quote(outBase) + " " + MediaProbe.Quote(streamPath);
+            string so, se;
+            int rc = MediaProbe.Run(OadecExe, oargs, 3600000, null, out so, out se, shouldCancel, out canceled);
+            if (canceled) { error = "已取消"; return false; }
+            if (rc != 0) { error = "oadec 导出失败(" + rc + "): " + Trim(se, 400); return false; }
+            try { File.Delete(streamPath); } catch { }
+            return true;
         }
 
         static string HashFor(string path, int audioOrdinal)
