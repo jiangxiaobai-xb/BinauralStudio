@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-SpatialTheater's own source code is licensed under the MIT License (see `LICENSE`).
+SpatialTheater's own source code is licensed under the BSD 3-Clause License (see `LICENSE`).
 The prebuilt Windows package (`SpatialTheater_v*_win64.zip`) additionally bundles
 third-party components, which remain under their own licenses. The prebuilt package
 includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater) and
@@ -16,7 +16,7 @@ includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater)
 - **Provenance**: build string `n8.1.4-43-gfc652537fd-20261220` (see `ffmpeg -version`).
 - FFmpeg is a standalone executable aggregated with SpatialTheater and invoked via
   `Process.Start`; it is **not linked into** SpatialTheater. SpatialTheater itself remains
-  under the MIT License. FFmpeg's own GPLv3 obligations are fulfilled by shipping
+  under the BSD 3-Clause License. FFmpeg's own GPLv3 obligations are fulfilled by shipping
   `LICENSES/GPLv3.txt`, the corresponding source archive in the same release, and the
   written offer in `GPL_SOURCE_OFFER.md`. If you redistribute the archive, keep these files.
 - The source repository does **not** contain the FFmpeg binaries; you may supply any
@@ -32,7 +32,7 @@ includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater)
 - Invoked as a separate process for Atmos files; not linked into SpatialTheater's own code.
 - oadec is a standalone executable aggregated with SpatialTheater and invoked as a separate
   process; it is **not linked into** SpatialTheater's own code. SpatialTheater itself remains
-  under the MIT License. oadec's GPLv3 obligations are fulfilled by `LICENSES/GPLv3.txt`,
+  under the BSD 3-Clause License. oadec's GPLv3 obligations are fulfilled by `LICENSES/GPLv3.txt`,
   the corresponding source archive in the same release, and `GPL_SOURCE_OFFER.md`.
 
 ## Steam Audio Unity plugin

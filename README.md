@@ -60,6 +60,6 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+BSD 3-Clause — see [LICENSE](LICENSE).
 
 The prebuilt release archive bundles FFmpeg (GPLv3) and Steam Audio (Apache-2.0), so the **archive** is distributed under GPLv3 with respect to FFmpeg — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

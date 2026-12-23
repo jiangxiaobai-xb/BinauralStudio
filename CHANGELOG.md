@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.10 — License changed to BSD 3-Clause
+- SpatialTheater's own code is now licensed under the BSD 3-Clause License (was MIT): keep the copyright/list/disclaimer in redistributions, and do not use the project or contributors' names to endorse derived products.
+- Updated `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md` and the Chinese manual; the prebuilt package ships the new license automatically.
+- Third-party components keep their own licenses (see `THIRD_PARTY_NOTICES.md`); the Ultra-Water shader remains MIT.
+
 ## v41.9 — License compliance packaging
 - The Windows build now ships license compliance files at the package root: `LICENSE`, `THIRD_PARTY_NOTICES.md`, `GPL_SOURCE_OFFER.md`, `MANUAL_zh.md/.txt` (Chinese manual; ASCII filename to avoid zip encoding issues) and `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater).
 - Added the full MIT license and copyright line for the ported Ultra-Water FFT ocean shader (header in `OceanFFT.compute` + `LICENSES/MIT-UltraWater.txt`).
