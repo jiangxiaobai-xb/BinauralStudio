@@ -170,8 +170,9 @@ namespace SpatialTheater
         Text diagTitleText, diagHintText, diagSubText;
         RectTransform diagBarFill;
         // v41.14: unified console with tab bar
-        const int TabMix = 0, TabExp = 1, TabEq = 2, TabCross = 3, TabTrans = 4, TabQueue = 5, TabPreset = 6, TabKeys = 7, TabCount = 8;
-        static readonly string[] TabNames = { "混音", "实验", "均衡", "分频", "播放", "队列", "预设", "按键" };
+        const int TabMix = 0, TabExp = 1, TabEqCross = 2, TabTransQueue = 3, TabPreset = 4, TabKeys = 5, TabCount = 6;
+        static readonly string[] TabNames = { "混音", "实验", "均衡 / 分频", "播放 / 队列", "预设", "按键" };
+        static readonly float[] TabWidths = { 112f, 112f, 150f, 150f, 112f, 112f };
         Canvas navCanvas;
         readonly Image[] tabBtnImgs = new Image[TabCount];
         int activeTab = 0;
@@ -502,12 +503,15 @@ namespace SpatialTheater
             var grip = UiKit.Pill(root, "Grip", W * 0.5f - 26f, 2f, 52f, 4f, new Color(1f, 1f, 1f, 0.25f));
             grip.raycastTarget = false;
 
-            const float tabW = 112f, tabH = 34f, gap = 8f, startX = 12f, tabY = 14f;
+            const float tabH = 34f, gap = 8f, startX = 12f, tabY = 14f;
+            float tx = startX;
             for (int i = 0; i < TabCount; i++)
             {
                 int idx = i;
-                var b = UiKit.Button(root, "Tab" + i, TabNames[i], 14, startX + i * (tabW + gap), tabY, tabW, tabH, delegate { ShowTab(idx); }, true);
+                float tabW = TabWidths[i];
+                var b = UiKit.Button(root, "Tab" + i, TabNames[i], 14, tx, tabY, tabW, tabH, delegate { ShowTab(idx); }, true);
                 tabBtnImgs[i] = b.GetComponent<Image>();
+                tx += tabW + gap;
             }
             navCanvas.gameObject.SetActive(false);
         }
@@ -527,10 +531,10 @@ namespace SpatialTheater
             {
                 SetCanvasActive(mixerCanvas, t == TabMix || t == TabKeys);
                 SetCanvasActive(expCanvas, t == TabExp);
-                SetCanvasActive(eqCanvas, t == TabEq);
-                SetCanvasActive(crossCanvas, t == TabCross);
-                SetCanvasActive(transportCanvas, t == TabTrans);
-                SetCanvasActive(queueCanvas, t == TabQueue);
+                SetCanvasActive(eqCanvas, t == TabEqCross);
+                SetCanvasActive(crossCanvas, t == TabEqCross);
+                SetCanvasActive(transportCanvas, t == TabTransQueue);
+                SetCanvasActive(queueCanvas, t == TabTransQueue);
                 SetCanvasActive(presetCanvas, t == TabPreset);
                 if (keyOverlay != null)
                 {
@@ -539,7 +543,7 @@ namespace SpatialTheater
                     if (kon) RefreshKeybindUI();
                 }
             }
-            if (t == TabQueue) queueDirty = true;
+            if (t == TabTransQueue) queueDirty = true;
             for (int i = 0; i < TabCount; i++)
             {
                 if (tabBtnImgs[i] == null) continue;
@@ -560,11 +564,11 @@ namespace SpatialTheater
             w = rt.sizeDelta.x; h = rt.sizeDelta.y; scale = rt.localScale.x;
         }
 
-        Vector3 PlaceTopLeft(Canvas c, Vector3 anchor, Quaternion rot)
+        Vector3 PlaceTopLeft(Canvas c, Vector3 anchor, Quaternion rot, float offX = 0f, float offY = 0f)
         {
             float w, h, sc;
             PanelExtent(c, out w, out h, out sc);
-            return anchor + rot * new Vector3(w * 0.5f * sc, -h * 0.5f * sc, 0f);
+            return anchor + rot * new Vector3((offX + w * 0.5f) * sc, -(offY + h * 0.5f) * sc, 0f);
         }
 
         void ApplyConsoleLayout()
@@ -577,7 +581,10 @@ namespace SpatialTheater
             for (int i = 0; i < subs.Length; i++)
             {
                 if (subs[i] == null) continue;
-                subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], consoleAnchor, consoleRot), consoleRot);
+                float ox = 0f, oy = 0f;
+                if (subs[i] == crossCanvas) ox = 490f;                 // 均衡 470 + 20 gap, side by side
+                else if (subs[i] == queueCanvas) oy = 194f;             // transport 182 + 12 gap, stacked
+                subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], consoleAnchor, consoleRot, ox, oy), consoleRot);
             }
             if (navCanvas != null)
                 navCanvas.transform.SetPositionAndRotation(
@@ -1163,7 +1170,7 @@ namespace SpatialTheater
             int idx = queuePage * 10 + i;
             if (idx < controller.playlist.Count) { controller.RemoveQueueAt(idx); queueDirty = true; }
         }
-        void OnQueueClicked() { ShowTab(TabQueue); }
+        void OnQueueClicked() { ShowTab(TabTransQueue); }
         void OnQueueCloseClicked() { ShowTab(TabMix); }
         void RefreshQueue()
         {
