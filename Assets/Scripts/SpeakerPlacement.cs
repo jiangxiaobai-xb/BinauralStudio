@@ -217,6 +217,9 @@ namespace SpatialTheater
         Plane dragPlane;
         Vector3 dragStartBase;
         bool hidWasOff;
+        string placeHintDefault = "";
+        int lastObjHover = -1;
+        float lastObjHintTime = -10f;
         readonly Dictionary<int, Renderer> boxRenderers = new Dictionary<int, Renderer>();
         readonly Dictionary<int, TextMesh> labels = new Dictionary<int, TextMesh>();
         MaterialPropertyBlock mpb;
@@ -282,6 +285,7 @@ namespace SpatialTheater
 
             Active = true;
             selectedIndex = -1;
+            lastObjHover = -1;
             gizmoDragAxis = -1;
             gizmoHoverAxis = -1;
             hidWasOff = !SettingsStore.Current.speakerVisible;
@@ -296,10 +300,11 @@ namespace SpatialTheater
             if (rig != null) rig.suspended = true;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            placeHintDefault = "摆位模式: 左键拖动音箱 · 右键转视角 · WASD 走动 · " + KeyBindings.NameOf("gizmo") + " 三轴手柄 · P/ESC 退出";
             if (ui != null)
             {
                 ui.SetPlacementUI(true);
-                ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 右键转视角 · WASD 走动 · " + KeyBindings.NameOf("gizmo") + " 三轴手柄 · P/ESC 退出");
+                ui.ShowPlacementHint(placeHintDefault);
             }
             Debug.Log(string.Format("[ST][Place] enter: speakers={0} range={1:0.00}x visualsForced={2} cursor=unlocked",
                 engine.voices.Count, engine.rangeScale, hidWasOff));
@@ -315,6 +320,7 @@ namespace SpatialTheater
             selectedIndex = -1;
             Active = false;
             hoverIndex = -1;
+            lastObjHover = -1;
             ClearHighlight();
             if (rig != null) rig.suspended = false;
             Cursor.lockState = CursorLockMode.Locked;
@@ -424,12 +430,14 @@ namespace SpatialTheater
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             int hitIndex = -1;
             int hitGizmo = -1;
+            int hitObjIndex = -1;
             RaycastHit hit = default(RaycastHit);
             if (!overUi)
             {
                 RaycastHit[] hits = Physics.RaycastAll(ray, 40f);
                 float bestSpeaker = float.MaxValue;
                 float bestGizmo = float.MaxValue;
+                float bestObj = float.MaxValue;
                 for (int hi = 0; hi < hits.Length; hi++)
                 {
                     Collider c = hits[hi].collider;
@@ -442,16 +450,47 @@ namespace SpatialTheater
                         continue;
                     }
                     var h = c.GetComponent<SpeakerHandle>();
-                    if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count && hits[hi].distance < bestSpeaker)
+                    if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count)
                     {
-                        bestSpeaker = hits[hi].distance;
-                        hitIndex = h.voiceIndex;
-                        hit = hits[hi];
+                        // v41.8: ADM object voices are driven by metadata and locked; they are
+                        // not draggable, and fixed bed speakers behind them still win the pick.
+                        if (engine.voices[h.voiceIndex].isObject)
+                        {
+                            if (hits[hi].distance < bestObj) { bestObj = hits[hi].distance; hitObjIndex = h.voiceIndex; }
+                        }
+                        else if (hits[hi].distance < bestSpeaker)
+                        {
+                            bestSpeaker = hits[hi].distance;
+                            hitIndex = h.voiceIndex;
+                            hit = hits[hi];
+                        }
                     }
                 }
                 if (hitGizmo >= 0 && gizmoDragAxis < 0) hitIndex = -1;
             }
             if (gizmoHoverAxis != hitGizmo) { gizmoHoverAxis = hitGizmo; }
+
+            // v41.8: hovering / clicking a locked ADM object channel explains why it cannot move
+            if (hitIndex < 0 && hitObjIndex >= 0)
+            {
+                if (lastObjHover != hitObjIndex)
+                {
+                    lastObjHover = hitObjIndex;
+                    if (ui != null) ui.ShowPlacementHint("ADM 对象声道由全景声元数据驱动，不可拖动");
+                    Debug.Log("[ST][Place] locked ADM object: " + engine.voices[hitObjIndex].info.name);
+                }
+                if (Input.GetMouseButtonDown(0) && !overUi && Time.unscaledTime - lastObjHintTime > 0.5f)
+                {
+                    lastObjHintTime = Time.unscaledTime;
+                    if (ui != null) ui.ShowToast("ADM 对象声道由全景声元数据驱动，不能手动拖动", 3f);
+                    Debug.Log("[ST][Place] blocked drag (ADM object): " + engine.voices[hitObjIndex].info.name);
+                }
+            }
+            else if (lastObjHover >= 0 && hitIndex < 0)
+            {
+                lastObjHover = -1;
+                if (ui != null && !string.IsNullOrEmpty(placeHintDefault)) ui.ShowPlacementHint(placeHintDefault);
+            }
 
             if (draggingIndex < 0 && hitIndex != hoverIndex)
             {

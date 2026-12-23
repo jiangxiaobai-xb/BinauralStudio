@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.8 — ADM object channels are locked in placement mode
+- In Atmos/ADM playback, the 15 object channels (Atmos_Obj_*) can no longer be dragged: hovering shows "ADM 对象声道由全景声元数据驱动，不可拖动" and clicking shows a toast. Only the 10 fixed BED channels are movable (and their sound follows via Steam Audio position + delay recalculation).
+- Ray picking prefers a BED speaker behind an object box, so overlapping object boxes no longer block dragging BED channels.
+- Planned for the next update (not in this build): allow dragging ADM objects as a manual offset on top of their keyframe trajectory (option 2, owner 2026-12-23).
+
 ## v41.7 — "Force all channels" disabled for Atmos/ADM (double-click override)
 - While an Atmos/ADM (object audio) file is playing, the "全声道 ALL CH" toggle is greyed out and labelled `ADM暂禁`: the global force-all preference is temporarily ignored for object audio. Clicking once shows a toast: "全景声模式下全声道按钮临时失效，再点一次强制开启（不一定生效）"; a second click within 4 s sets a per-file override (`已强制`) that reloads the file. Switching files clears the override.
 - Even when forced, ADM object audio is left untouched (upmixing 25 object/bed channels is not meaningful and may not take effect); the log records `[ST][AllCh] ADM/Atmos: force-all requested but ignored`.
