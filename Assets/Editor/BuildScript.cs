@@ -26,12 +26,13 @@ namespace SpatialTheater.EditorTools
                 if (File.Exists(src)) File.Copy(src, Path.Combine(outDir, f), true);
                 else Debug.LogWarning("[ST][Editor] compliance file missing: " + src);
             }
-            string manual = Path.Combine(proj, "使用说明.md");
+            string manual = Path.Combine(proj, "manual_zh.md"); // synced copy of 使用说明.md (ASCII name avoids encoding issues)
             if (File.Exists(manual))
             {
-                File.Copy(manual, Path.Combine(outDir, "使用说明.md"), true);
-                File.Copy(manual, Path.Combine(outDir, "使用说明.txt"), true);
+                File.Copy(manual, Path.Combine(outDir, "MANUAL_zh.md"), true);
+                File.Copy(manual, Path.Combine(outDir, "MANUAL_zh.txt"), true);
             }
+            else Debug.LogWarning("[ST][Editor] manual missing: " + manual);
             string licDir = Path.Combine(proj, "LICENSES");
             string outLic = Path.Combine(outDir, "LICENSES");
             if (Directory.Exists(licDir))

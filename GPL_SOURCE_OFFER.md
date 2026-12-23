@@ -13,4 +13,4 @@ SpatialTheater 的发行包内包含以下独立的 GPLv3 可执行程序（均�
 
 根据 GNU GPLv3 第 6 条，除随发行包一并提供的上述源码归档外，我们还提供**书面要约**：自本版本发布之日起至少三年内，任何获得本发行包的人都可以通过项目 Issue 页面 <https://github.com/jiangxiaobai-xb/SpatialTheater/issues> 联系我们，获取对应版本的完整源码（可提供相同内容的下载链接或实体介质，仅收取成本费）。
 
-许可证全文见包内 `LICENSES/GPLv3.txt`；其他第三方组件见 `THIRD_PARTY_NOTICES.md`。
+使用说明见包内 `MANUAL_zh.md` / `MANUAL_zh.txt`。许可证全文见包内 `LICENSES/GPLv3.txt`；其他第三方组件见 `THIRD_PARTY_NOTICES.md`。

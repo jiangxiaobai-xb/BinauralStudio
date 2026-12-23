@@ -1,7 +1,7 @@
 # Changelog
 
 ## v41.9 — License compliance packaging
-- The Windows build now ships license compliance files at the package root: `LICENSE`, `THIRD_PARTY_NOTICES.md`, `GPL_SOURCE_OFFER.md`, `使用说明.md/.txt` and `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater).
+- The Windows build now ships license compliance files at the package root: `LICENSE`, `THIRD_PARTY_NOTICES.md`, `GPL_SOURCE_OFFER.md`, `MANUAL_zh.md/.txt` (Chinese manual; ASCII filename to avoid zip encoding issues) and `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater).
 - Added the full MIT license and copyright line for the ported Ultra-Water FFT ocean shader (header in `OceanFFT.compute` + `LICENSES/MIT-UltraWater.txt`).
 - Corrected the GPL wording in `THIRD_PARTY_NOTICES.md`: FFmpeg and oadec are standalone executables aggregated with the MIT-licensed app (mere aggregation), not making the archive a whole GPL work; their GPLv3 obligations are met via license text, source archives in the same release and a written offer (`GPL_SOURCE_OFFER.md`).
 - Release assets now include corresponding source archives for FFmpeg (`n8.1.4-43-gfc652537fd`) and oadec v0.18.0.
