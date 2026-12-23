@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.5 — Grouped mixer rows for Atmos / ADM
+- Mixer panel now groups channels when ADM objects are present: a static "BED" header, then a clickable "OBJECTS · N" header that is collapsed by default (toggle to expand/collapse). Collapsing keeps the panel compact; expanded shows all 25 channels as before.
+- Channel count label shows `10 CH + 15 OBJ`; selection is preserved across the toggle.
+
 ## v41.4 — Speaker facing fix (default orientation + directivity)
 - Fixed speaker boxes facing the wrong direction: the visual child inherited the speaker root's directivity rotation on top of its own orientation, doubling the yaw (e.g. FC ended up facing away from the listener). Speaker visuals now compute their world yaw directly every frame: face the listener / initial camera center by default, or the live camera when "follow camera" is on.
 - Speaker root rotation is now only used for audio directivity (reset to identity when directivity is off); moving ADM objects keep their directivity aimed at the listener when directivity is enabled.

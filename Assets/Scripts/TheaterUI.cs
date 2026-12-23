@@ -150,6 +150,8 @@ namespace SpatialTheater
         Vector3 dragOffset;
 
         readonly List<Row> rows = new List<Row>();
+        readonly List<GameObject> rowHeaders = new List<GameObject>();
+        bool objectsCollapsed = true;   // v41.5: ADM object channels grouped & collapsed by default
         int selected = 0;
 
         // ---- browser state
@@ -1101,10 +1103,15 @@ namespace SpatialTheater
 
         // ------------------------------------------------------------- row building
 
-        public void RebuildRows()
+        public void RebuildRows() { RebuildRowsCore(false); }
+
+        void RebuildRowsCore(bool preserveSelection)
         {
             foreach (var r in rows) if (r.root != null) Destroy(r.root);
+            foreach (var h in rowHeaders) if (h != null) Destroy(h);
+            rowHeaders.Clear();
             rows.Clear();
+            int keepSel = selected;
             selected = 0;
             if (engine == null) return;
 
@@ -1112,11 +1119,43 @@ namespace SpatialTheater
             if (rowsRoot == null) return;
 
             int n = engine.voices.Count;
+            int bedCount = 0, objCount = 0;
+            for (int i = 0; i < n; i++) { if (engine.voices[i].isObject) objCount++; else bedCount++; }
+            bool grouped = objCount > 0 && bedCount > 0;
+            int usedSlots = n;
+            int[] slots = new int[n];
+            if (grouped)
+            {
+                // v41.5: ADM/Atmos — BED group on top, OBJECTS group collapsible (collapsed by default)
+                var hb = UiKit.Label(rowsRoot, "HdrBed", "床声道  BED · " + bedCount, 13,
+                    Pad + 10f, RowTop, 600, RowH, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+                rowHeaders.Add(hb.gameObject);
+                int bs = 1, os = 0;
+                int objHeaderSlot = 1 + bedCount;
+                var obBtn = UiKit.Button(rowsRoot, "HdrObj",
+                    (objectsCollapsed ? "▸ 对象声道  OBJECTS · " + objCount + "  （点击展开）"
+                                      : "▾ 对象声道  OBJECTS · " + objCount + "  （点击收起）"),
+                    13, Pad, RowTop + objHeaderSlot * RowStep, 620, RowH,
+                    delegate { objectsCollapsed = !objectsCollapsed; RebuildRowsCore(true); }, false);
+                rowHeaders.Add(obBtn.gameObject);
+                for (int i = 0; i < n; i++)
+                {
+                    if (engine.voices[i].isObject)
+                        slots[i] = objectsCollapsed ? -1 : (objHeaderSlot + 1 + os++);
+                    else
+                        slots[i] = bs++;
+                }
+                usedSlots = 2 + bedCount + (objectsCollapsed ? 0 : objCount);
+            }
+            else
+            {
+                for (int i = 0; i < n; i++) slots[i] = i;
+            }
             for (int i = 0; i < n; i++)
             {
                 int idx = i;
                 var v = engine.voices[i];
-                float y = RowTop + i * RowStep;
+                float y = RowTop + slots[i] * RowStep;
                 var row = new Row();
                 var bgImg = UiKit.Rounded(rowsRoot, "Row" + i, Pad, y, 960, RowH, 12, UiKit.CardBg);
                 row.bg = bgImg;
@@ -1153,11 +1192,13 @@ namespace SpatialTheater
                 UiKit.Button(bgImg.transform, "DbReset", "重置", 11, 884, 6, 62, 26, delegate { ResetChannelDb(idx); });
 
                 row.root = bgImg.gameObject;
+                if (slots[i] < 0) row.root.SetActive(false);
                 rows.Add(row);
                 RefreshRow(i);
             }
-            LayoutSections(n);
-            if (chCount != null) chCount.text = n + " CH";
+            if (grouped && preserveSelection && keepSel >= 0 && keepSel < n) selected = keepSel;
+            LayoutSections(usedSlots);
+            if (chCount != null) chCount.text = grouped ? (bedCount + " CH + " + objCount + " OBJ") : (n + " CH");
             UpdateSelection();
             RefreshBassUI();
             ApplySpeakerVisibility();
