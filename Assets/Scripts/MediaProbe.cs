@@ -6,6 +6,30 @@ using UnityEngine;
 
 namespace SpatialTheater
 {
+    /// <summary>v40: one audio stream found by ffprobe (ordinal is the 0-based audio index used by ffmpeg -map 0:a:N).</summary>
+    public class AudioStreamInfo
+    {
+        public int ordinal;
+        public int streamIndex;     // container stream index
+        public string codec;
+        public int channels;
+        public string channelLayout;
+        public int sampleRate;
+        public string language;
+        public string title;
+
+        public string ShortTag
+        {
+            get
+            {
+                string lang = string.IsNullOrEmpty(language) ? "" : language;
+                string ch = string.IsNullOrEmpty(channelLayout) ? (channels + "ch") : channelLayout;
+                if (string.IsNullOrEmpty(lang)) return ch;
+                return lang + " " + ch;
+            }
+        }
+    }
+
     public class MediaInfo
     {
         public bool ok;
@@ -20,6 +44,11 @@ namespace SpatialTheater
         public bool supported;
         public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
         public int ambiOrder;      // 1..3
+        // ---- v40: video + all audio streams
+        public bool hasVideo;
+        public int videoWidth, videoHeight;
+        public System.Collections.Generic.List<AudioStreamInfo> audioStreams = new System.Collections.Generic.List<AudioStreamInfo>();
+        public int audioStreamIndex;   // selected 0-based audio stream ordinal (ffmpeg -map 0:a:N)
         public string ambiReason;
         public string title, artist, album;
         public string Meta { get { return string.Join(" · ", new System.Collections.Generic.List<string>(new[] { artist, title, album }).FindAll(x => !string.IsNullOrEmpty(x)).ToArray()); } }
@@ -28,14 +57,21 @@ namespace SpatialTheater
     /// <summary>Wraps ffprobe.exe. Runs synchronously; call from a worker thread.</summary>
     public static class MediaProbe
     {
+        [Serializable] class ProbeStreamTags { public string language, title; }
+        [Serializable] class ProbeDisposition { public int attached_pic; }
         [Serializable]
         class ProbeStream
         {
+            public int index;
+            public string codec_type;
             public string codec_name;
             public string sample_rate;
             public string channel_layout;
             public int channels;
             public string duration;
+            public int width, height;
+            public ProbeStreamTags tags;
+            public ProbeDisposition disposition;
         }
 
         [Serializable] class ProbeTags { public string title, artist, album; }
@@ -74,9 +110,9 @@ namespace SpatialTheater
                 return info;
             }
 
-            string args = "-v error -select_streams a:0 " +
-                          "-show_entries stream=channels,channel_layout,sample_rate,duration,codec_name " +
-                          "-show_entries format=duration:format_tags=title,artist,album -of json " + Quote(filePath);
+            string args = "-v error " +
+                          "-show_entries stream=index,codec_type,codec_name,channels,channel_layout,sample_rate,duration,width,height" +
+                          ":stream_tags=language,title:stream_disposition=attached_pic:format=duration:format_tags=title,artist,album -of json " + Quote(filePath);
             string stdout, stderr;
             int code = Run(FfprobeExe, args, 30000, null, out stdout, out stderr);
             if (code != 0)
@@ -95,7 +131,64 @@ namespace SpatialTheater
                 return info;
             }
 
-            ProbeStream s = res.streams[0];
+            // ---- v40: collect video + every audio stream (no -select_streams anymore)
+            var audioStreams = new System.Collections.Generic.List<ProbeStream>();
+            for (int i = 0; i < res.streams.Length; i++)
+            {
+                ProbeStream ps = res.streams[i];
+                if (ps == null) continue;
+                string ct = (ps.codec_type ?? "").ToLowerInvariant();
+                if (ct == "video")
+                {
+                    bool attachedPic = ps.disposition != null && ps.disposition.attached_pic != 0;
+                    if (!attachedPic && !info.hasVideo)
+                    {
+                        info.hasVideo = true;
+                        info.videoWidth = ps.width;
+                        info.videoHeight = ps.height;
+                    }
+                }
+                else if (ct == "audio" || ct.Length == 0)
+                {
+                    audioStreams.Add(ps);
+                }
+            }
+            if (audioStreams.Count == 0)
+            {
+                info.error = "文件中没有音频流";
+                return info;
+            }
+            for (int i = 0; i < audioStreams.Count; i++)
+            {
+                ProbeStream ps = audioStreams[i];
+                var a = new AudioStreamInfo
+                {
+                    ordinal = i,
+                    streamIndex = ps.index,
+                    codec = ps.codec_name,
+                    channels = ps.channels,
+                    channelLayout = ps.channel_layout,
+                    language = ps.tags != null ? ps.tags.language : null,
+                    title = ps.tags != null ? ps.tags.title : null,
+                };
+                int asr;
+                if (int.TryParse(ps.sample_rate, out asr)) a.sampleRate = asr;
+                info.audioStreams.Add(a);
+            }
+
+            // default: prefer surround (5.1/7.1) > highest channel count > first stream
+            int bestIdx = 0, bestScore = -1;
+            for (int i = 0; i < info.audioStreams.Count; i++)
+            {
+                AudioStreamInfo a = info.audioStreams[i];
+                string lay = (a.channelLayout ?? "").ToLowerInvariant();
+                bool surround = a.channels >= 6 || lay.Contains("5.1") || lay.Contains("7.1");
+                int score = (surround ? 1000 : 0) + a.channels * 10;
+                if (score > bestScore) { bestScore = score; bestIdx = i; }
+            }
+            info.audioStreamIndex = bestIdx;
+
+            ProbeStream s = audioStreams[bestIdx];
             info.codec = s.codec_name;
             info.rawLayout = s.channel_layout;
             info.channels = s.channels;

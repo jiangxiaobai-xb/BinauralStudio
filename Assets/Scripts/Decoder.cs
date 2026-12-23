@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using UnityEngine;
 
 namespace SpatialTheater
 {
@@ -86,7 +87,7 @@ namespace SpatialTheater
         {
             var fi = new FileInfo(info.path);
             string key = CacheVersion + "|" + info.path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks +
-                         "|" + info.channels + "|" + info.layout;
+                         "|" + info.channels + "|" + info.layout + "|a" + info.audioStreamIndex;
             using (var md5 = MD5.Create())
             {
                 byte[] h = md5.ComputeHash(Encoding.UTF8.GetBytes(key));
@@ -166,7 +167,8 @@ namespace SpatialTheater
             // channelsplit wants the ffmpeg channel layout name.
             // Parenthesized names such as 5.1(side) must be quoted inside the filtergraph.
             string layoutName = info.layout;
-            string filter = "[0:a:0]channelsplit=channel_layout='" + layoutName + "'";
+            // v40: decode the selected audio stream ordinal (ffmpeg -map 0:a:N)
+            string filter = "[0:a:" + info.audioStreamIndex + "]channelsplit=channel_layout='" + layoutName + "'";
             for (int i = 0; i < info.channels; i++) filter += "[c" + i + "]";
 
             var sb = new StringBuilder();
@@ -271,6 +273,9 @@ namespace SpatialTheater
         {
             var result = new DecodeResult();
             int nCh = info.channels;
+            // SteamAudioAmbisonicSource + Unity AudioClip only accept 4ch FOA (Unity/FMOD rejects 9/16ch clips),
+            // so higher-order AmbiX is truncated to its ACN 0..3 (first-order) coefficients for playback.
+            int streamCh = 4;
             string dir = Path.Combine(CacheRoot, HashFor(info));
             string pcmPath = Path.Combine(dir, "ambi.pcm");
             string stamp = Path.Combine(dir, "cache.txt");
@@ -280,10 +285,10 @@ namespace SpatialTheater
                 {
                     string[] p = File.ReadAllText(stamp).Trim().Split('|');
                     int ch, n;
-                    if (p.Length >= 4 && p[0] == "ambi" && p[1] == info.layout &&
-                        int.TryParse(p[2], out ch) && ch == nCh &&
+                    if (p.Length >= 5 && p[0] == "ambi" && p[1] == info.layout && p[4] == "foa" &&
+                        int.TryParse(p[2], out ch) && ch == streamCh &&
                         int.TryParse(p[3], out n) && n > 0 &&
-                        new FileInfo(pcmPath).Length == (long)n * nCh * 4L)
+                        new FileInfo(pcmPath).Length == (long)n * streamCh * 4L)
                     {
                         result.ok = true; result.dir = dir;
                         result.pcmPaths = new[] { pcmPath };
@@ -314,7 +319,10 @@ namespace SpatialTheater
             var sb = new StringBuilder();
             sb.Append("-hide_banner -v error -nostats -y -progress pipe:1 -vn -sn -dn ");
             sb.Append("-i ").Append(MediaProbe.Quote(info.path)).Append(" ");
-            sb.Append("-map 0:a:0 -ar ").Append(SampleRate).Append(" -c:a pcm_f32le -f f32le ");
+            sb.Append("-map 0:a:").Append(info.audioStreamIndex).Append(" ");
+            if (nCh > streamCh)
+                sb.Append("-af \"pan=4c|c0=c0|c1=c1|c2=c2|c3=c3\" ");
+            sb.Append("-ar ").Append(SampleRate).Append(" -c:a pcm_f32le -f f32le ");
             sb.Append(MediaProbe.Quote(pcmPath));
 
             double duration = info.duration;
@@ -354,14 +362,17 @@ namespace SpatialTheater
                 return result;
             }
             long len = File.Exists(pcmPath) ? new FileInfo(pcmPath).Length : 0;
-            if (len < 4L * nCh || (len % (4L * nCh)) != 0)
+            if (len < 4L * streamCh || (len % (4L * streamCh)) != 0)
             {
                 result.error = "AmbiX 解码输出为空或长度异常: " + len;
                 TryDeleteDir(dir);
                 return result;
             }
-            int frames = (int)(len / (4L * nCh));
-            try { File.WriteAllText(stamp, "ambi|" + info.layout + "|" + nCh + "|" + frames); } catch { }
+            int frames = (int)(len / (4L * streamCh));
+            if (nCh > streamCh)
+                Debug.Log(string.Format("[ST][Ambi] HOA order={0} ({1}ch) -> FOA 4ch (ACN 0..3 truncation) for SteamAudioAmbisonicSource, frames={2}",
+                    info.ambiOrder, nCh, frames));
+            try { File.WriteAllText(stamp, "ambi|" + info.layout + "|" + streamCh + "|" + frames + "|foa"); } catch { }
             result.ok = true; result.dir = dir;
             result.pcmPaths = new[] { pcmPath };
             result.totalSamples = frames;

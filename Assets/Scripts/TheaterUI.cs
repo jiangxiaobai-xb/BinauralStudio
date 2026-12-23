@@ -89,7 +89,7 @@ namespace SpatialTheater
         bool panelsHidden = false;
         bool mkPlay, mkNext, mkPrev, mkStop;
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
-        Text trTrackText, trTimeText, playBtnText, loopBtnText, abBtnText, sleepBtnText;
+        Text trTrackText, trTimeText, playBtnText, loopBtnText, abBtnText, sleepBtnText, trackBtnText;
         float transRefreshTimer = 0f;
         Canvas eqCanvas;
         UiSlider[] eqBars = new UiSlider[AudioEngine.EqBandCount];
@@ -437,7 +437,7 @@ namespace SpatialTheater
         /// <summary>v37: standalone transport panel (prev / play-pause / stop / next / loop / A-B / sleep).</summary>
         void BuildTransportPanel()
         {
-            const float W = 930f, H = 182f;
+            const float W = 1080f, H = 182f;
             SettingsData pst = SettingsStore.Current;
             transportCanvas = UiKit.WorldCanvas("TransportCanvas",
                 new Vector3(pst.transPosX, pst.transPosY, pst.transPosZ), Quaternion.Euler(18f, 0f, 0f), 0.0013f, W, H, transform);
@@ -447,8 +447,8 @@ namespace SpatialTheater
             AddDragHandle(root, transportCanvas, W, 28f);
 
             UiKit.Label(root, "Title", "播放控制  TRANSPORT", 12, 18, 6, 240, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
-            trTimeText = UiKit.Label(root, "Time", "0:00 / 0:00", 12, 560, 6, 184, 22, UiKit.TextFaint, TextAnchor.MiddleRight);
-            trTrackText = UiKit.Label(root, "Track", "未播放", 15, 18, 28, 724, 26, UiKit.TextMain, TextAnchor.MiddleLeft);
+            trTimeText = UiKit.Label(root, "Time", "0:00 / 0:00", 12, 710, 6, 184, 22, UiKit.TextFaint, TextAnchor.MiddleRight);
+            trTrackText = UiKit.Label(root, "Track", "未播放", 15, 18, 28, 680, 26, UiKit.TextMain, TextAnchor.MiddleLeft);
 
             float bx = 16f;
             var bPrev = UiKit.Button(root, "Prev", "上一曲", 13, bx, 70, 96, 40, OnPrevClicked); bx += 106f;
@@ -463,7 +463,9 @@ namespace SpatialTheater
             var bSleep = UiKit.Button(root, "Sleep", "定时", 13, bx, 70, 84, 40, OnSleepClicked);
             sleepBtnText = bSleep.transform.Find("Label").GetComponent<Text>(); bx += 94f;
             UiKit.Button(root, "Queue", "队列", 13, bx, 70, 72, 40, OnQueueClicked); bx += 82f;
-            UiKit.Button(root, "Presets", "预设", 13, bx, 70, 64, 40, OnPresetClicked);
+            UiKit.Button(root, "Presets", "预设", 13, bx, 70, 64, 40, OnPresetClicked); bx += 74f;
+            var bTrack = UiKit.Button(root, "AudioTrack", "音轨 -", 12, bx, 70, 190, 40, OnAudioTrackClicked);
+            trackBtnText = bTrack.transform.Find("Label").GetComponent<Text>();
 
             // 16-bar spectrum (bottom strip)
             float sw = 724f / 16f - 3f;
@@ -622,6 +624,17 @@ namespace SpatialTheater
                 loopBtnText.text = TheaterBootstrap.PlayModeName(controller.playMode);
                 abBtnText.text = controller.abState == 0 ? "A-B" : (controller.abState == 1 ? "设B点" : "A-B✓");
                 sleepBtnText.text = controller.SleepLabel;
+                if (trackBtnText != null)
+                {
+                    MediaInfo ti = controller.currentInfo;
+                    int tn = (ti != null && ti.audioStreams != null) ? ti.audioStreams.Count : 0;
+                    if (tn > 0)
+                    {
+                        int tidx = Mathf.Clamp(controller.audioTrack, 0, tn - 1);
+                        trackBtnText.text = "音轨 " + (tidx + 1) + "/" + tn + " " + ti.audioStreams[tidx].ShortTag;
+                    }
+                    else trackBtnText.text = "音轨 -";
+                }
             }
         }
 
@@ -681,6 +694,7 @@ namespace SpatialTheater
         void OnLoopClicked() { if (controller != null) controller.CyclePlayMode(); }
         void OnABClicked() { if (controller != null) controller.ToggleAB(); }
         void OnSleepClicked() { if (controller != null) controller.CycleSleep(); }
+        void OnAudioTrackClicked() { if (controller != null) controller.CycleAudioTrack(); }
 
         void BuildEqPanel()
         {

@@ -64,6 +64,9 @@ namespace SpatialTheater
         public float screenHeight = 3.15f;
         public float screenBrightness = 1f;
         public string lastFile = "";
+        // v40: per-file audio track choice (index into MediaInfo.audioStreams; only applied when file matches)
+        public int lastTrackIndex = 0;
+        public string lastTrackFile = "";
         public string mode = "desktop";        // "desktop" | "vr"
         public string screenMode = "full";     // "full" | "window"
         public string sceneMode = "theater";   // "theater" | "window" (glass facade + ocean) | "ocean" (open platform)

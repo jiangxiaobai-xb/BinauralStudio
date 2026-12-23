@@ -33,6 +33,9 @@ namespace SpatialTheater
         public bool autoPlay = true;
         public bool selfTest = false;
         public string lastPath = "";
+        // ---- v40: probe result + selected audio stream
+        public MediaInfo currentInfo;
+        public int audioTrack = 0;
         // ---- v37: playlist / transport / A-B / sleep
         public List<string> playlist = new List<string>();
         public int playlistIndex = -1;
@@ -729,6 +732,28 @@ namespace SpatialTheater
             StartCoroutine(LoadRoutine(lastPath, false));
         }
 
+        /// <summary>v40: cycle to the next audio stream of the current file and reload (keeps position).</summary>
+        public void CycleAudioTrack()
+        {
+            MediaInfo info = currentInfo;
+            if (string.IsNullOrEmpty(lastPath) || info == null || info.audioStreams == null || info.audioStreams.Count == 0)
+            {
+                Debug.Log("[ST][AudioTrack] cycle ignored (no audio streams)");
+                return;
+            }
+            int n = info.audioStreams.Count;
+            int next = (audioTrack + 1) % n;
+            audioTrack = next;
+            SettingsStore.Current.lastTrackIndex = next;
+            SettingsStore.Current.lastTrackFile = lastPath;
+            SettingsStore.MarkDirty();
+            Debug.Log(string.Format("[ST][AudioTrack] user switch -> {0}/{1} tag='{2}' codec={3} (reload {4})",
+                next, n, info.audioStreams[next].ShortTag, info.audioStreams[next].codec, Path.GetFileName(lastPath)));
+            resumeTime = engine.CurrentTime;
+            resumePlay = (engine.state == AudioEngine.State.Playing);
+            StartCoroutine(LoadRoutine(lastPath, false));
+        }
+
         /// <summary>ESC during decode: abort ffmpeg and drop the pending load.</summary>
         public void CancelLoad()
         {
@@ -780,6 +805,33 @@ namespace SpatialTheater
             if (info.ambisonic)
                 Debug.Log(string.Format("[ST][Ambi] input detected: order={0} channels={1} reason={2} layoutRaw='{3}' -> AmbiX (ACN/SN3D)",
                     info.ambiOrder, info.channels, info.ambiReason, info.rawLayout));
+
+            // ---- v40: pick the audio stream (per-file remembered choice, else probe's best default)
+            currentInfo = info;
+            {
+                int sel = info.audioStreamIndex;
+                SettingsData st = SettingsStore.Current;
+                bool userPick = false;
+                if (st.lastTrackFile == path && info.audioStreams.Count > 0 &&
+                    st.lastTrackIndex >= 0 && st.lastTrackIndex < info.audioStreams.Count)
+                {
+                    sel = st.lastTrackIndex;
+                    userPick = true;
+                }
+                if (sel < 0 || sel >= info.audioStreams.Count) sel = 0;
+                audioTrack = sel;
+                info.audioStreamIndex = sel;
+                var sbT = new System.Text.StringBuilder();
+                for (int i = 0; i < info.audioStreams.Count; i++)
+                {
+                    if (i > 0) sbT.Append(" | ");
+                    AudioStreamInfo a = info.audioStreams[i];
+                    sbT.Append(i).Append(':').Append(a.ShortTag).Append(' ').Append(a.codec);
+                }
+                Debug.Log(string.Format("[ST][AudioTrack] file={0} streams={1} selected={2}/{1} ({3}) tag='{4}' list=[{5}]",
+                    Path.GetFileName(path), info.audioStreams.Count, sel,
+                    userPick ? "user" : "auto", info.audioStreams[sel].ShortTag, sbT.ToString()));
+            }
 
             // ---- decode (ffmpeg channelsplit -> raw PCM per channel) on a worker thread
             statusLine = "解码中…  (ESC 取消)";
@@ -833,7 +885,7 @@ namespace SpatialTheater
             if (info.ambisonic)
             {
                 // v39: AmbiX ambisonic -> one interleaved stream decoded by Steam Audio
-                engine.BuildAmbisonic(dr.pcmPaths[0], dr.totalSamples, info.channels, info.ambiOrder, Path.GetFileName(path));
+                engine.BuildAmbisonic(dr.pcmPaths[0], dr.totalSamples, 4, info.ambiOrder, Path.GetFileName(path));
                 engine.normGain = 1f;
                 engine.trackMeta = info.Meta ?? "";
                 engine.fileName = Path.GetFileName(path);
@@ -848,7 +900,7 @@ namespace SpatialTheater
                 SettingsStore.Current.lastPosition = 0f;
                 SettingsStore.MarkDirty();
                 Debug.Log(string.Format(
-                    "[ST][Ambi] decode order={0} channels={1} frames={2} length={3:F2}s layout=ambix mode=SteamAudioAmbisonicSource spatialize=1 rotateWithCamera=1",
+                    "[ST][Ambi] decode order={0} srcChannels={1} streamChannels=4 (FOA) frames={2} length={3:F2}s layout=ambix mode=SteamAudioAmbisonicSource spatialize=1 rotateWithCamera=1",
                     info.ambiOrder, info.channels, dr.totalSamples, dr.totalSamples / 48000f));
                 Debug.Log(string.Format("[ST][Ready] layout=ambix channels={0} [AmbiX order {1}] clipLength={2:F2}s samples={3} streaming=1 spatializer={4}",
                     info.channels, info.ambiOrder, engine.duration, dr.totalSamples, AudioSettings.GetSpatializerPluginName()));
@@ -910,27 +962,18 @@ namespace SpatialTheater
             subIdx = -1;
             if (screen != null) screen.SetSubtitle(null);
             if (subs.Count > 0) Debug.Log("[ST][Sub] loaded cues=" + subs.Count);
-            if (VideoSurface.IsVideoExtension(path))
+            if (info.hasVideo)
             {
                 statusLine = "打开视频…";
-                Debug.Log("[ST][Video] video file detected: " + Path.GetFileName(path));
+                Debug.Log(string.Format("[ST][Video] video stream detected: {0} {1}x{2} -> open",
+                    Path.GetFileName(path), info.videoWidth, info.videoHeight));
                 if (!screen.video.Open(path))
                     Debug.LogWarning("[ST][Video] Open() returned false -> placeholder stays");
             }
             else
             {
                 screen.video.Clear();
-                string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
-                if (ext == ".mkv" || ext == ".ts" || ext == ".m2ts")
-                {
-                    screen.SetPlaceholder("SPATIAL THEATER",
-                        "视频容器 " + ext + " 暂不由内置 VideoPlayer 支持 · 仅播放空间音频");
-                    Debug.LogWarning("[ST][Video] container not supported by Unity VideoPlayer: " + ext + " (audio-only)");
-                }
-                else
-                {
-                    screen.SetPlaceholder("SPATIAL THEATER", Path.GetFileName(path) + " · 纯音频，无视频画面");
-                }
+                screen.SetPlaceholder("SPATIAL THEATER", Path.GetFileName(path) + " · 纯音频，无视频画面");
             }
 
             if (resumeTime >= 0f)
