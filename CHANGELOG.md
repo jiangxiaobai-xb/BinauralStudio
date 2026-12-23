@@ -1,5 +1,8 @@
 # Changelog
 
+## v41.12c — Room material option popup
+- Clicking wall/floor/ceiling material buttons now opens a 7-option popup list (each option labelled with its approximate reflection %) instead of cycling blindly; added a "恢复默认材质" button (Plaster wall / Carpet floor / Plaster ceiling).
+
 ## v41.12b — Live room acoustic mesh + reflection strength readout
 - Room materials now take effect immediately: `RoomAcousticScene` builds the 6-surface Steam Audio static mesh (12 triangles, separate wall/floor/ceiling material indices) directly at runtime and swaps it on the live simulation scene + commits; no restart or scene reload needed. (Previously the runtime `SteamAudioGeometry` components were never part of the pre-exported scene, so the material choice had no audible effect.)
 - UI: each material button shows an approximate reflection strength (1 − average absorption, e.g. 石膏墙 · 反射 95%), and the EXPERIMENTS panel shows the area-weighted overall room reflectivity plus the current reverb slider value.

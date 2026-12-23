@@ -52,6 +52,8 @@ namespace SpatialTheater
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
         Text wallMatText, floorMatText, ceilingMatText, roomReflectText;
+        RectTransform matPopup;
+        int matPopupWhich = -1;
         InputField lyricsUrlInput;
 
         // ---- v40.2 key binding UI
@@ -657,13 +659,13 @@ namespace SpatialTheater
 
             // ---- v41.12: room acoustic materials
             UiKit.Label(root, "RoomWallLabel", "墙面材质  WALL", 13, 16, 300, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var wallBtn = UiKit.Button(root, "WallMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomWallMat), 13, 160, 300, 220, 30, delegate { CycleRoomMat(0); });
+            var wallBtn = UiKit.Button(root, "WallMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomWallMat), 13, 160, 300, 220, 30, delegate { OpenMatPopup(0); });
             wallMatText = wallBtn.transform.Find("Label").GetComponent<Text>();
             UiKit.Label(root, "RoomFloorLabel", "地面材质  FLOOR", 13, 16, 334, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var floorBtn = UiKit.Button(root, "FloorMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomFloorMat), 13, 160, 334, 220, 30, delegate { CycleRoomMat(1); });
+            var floorBtn = UiKit.Button(root, "FloorMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomFloorMat), 13, 160, 334, 220, 30, delegate { OpenMatPopup(1); });
             floorMatText = floorBtn.transform.Find("Label").GetComponent<Text>();
             UiKit.Label(root, "RoomCeilLabel", "天花材质  CEILING", 13, 16, 368, 140, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var ceilBtn = UiKit.Button(root, "CeilMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomCeilingMat), 13, 160, 368, 220, 30, delegate { CycleRoomMat(2); });
+            var ceilBtn = UiKit.Button(root, "CeilMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomCeilingMat), 13, 160, 368, 220, 30, delegate { OpenMatPopup(2); });
             ceilingMatText = ceilBtn.transform.Find("Label").GetComponent<Text>();
             roomReflectText = UiKit.Label(root, "RoomReflect", "", 13, 392, 300, 152, 70, UiKit.TextMain, TextAnchor.MiddleLeft);
 
@@ -689,7 +691,21 @@ namespace SpatialTheater
             uinp.onEndEdit.AddListener(OnLyricsUrlChanged);
             lyricsUrlInput = uinp;
 
-            UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质切换后立即重建声学场景生效。", 11, 16, 478, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质选择后重建 Steam Audio 声学网格、立即生效。", 11, 16, 478, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Button(root, "RoomDefaultBtn", "恢复默认材质", 12, 392, 372, 152, 28, OnRoomDefaultClicked);
+
+            // ---- v41.12c: material option popup (select instead of cycling)
+            var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
+            matPopup = (RectTransform)pdImg.transform;
+            matPopup.gameObject.SetActive(false);
+            for (int mi = 0; mi < RoomBuilder.MaterialNames.Length; mi++)
+            {
+                int idx = mi;
+                string nm = RoomBuilder.MaterialNames[mi];
+                var ob = UiKit.Button(matPopup, "MatOpt" + mi, RoomBuilder.LabelOf(nm), 12, 8, 6 + mi * 28, 224, 26, delegate { SelectRoomMat(idx); });
+                var ot = ob.transform.Find("Label");
+                if (ot != null) ot.localPosition = new Vector3(ot.localPosition.x, ot.localPosition.y, 0f);
+            }
             RefreshDirUI();
         }
 
@@ -747,15 +763,56 @@ namespace SpatialTheater
             Debug.Log("[ST][Place] ADM object drag offsets=" + (v ? "ON" : "OFF"));
         }
 
-        void CycleRoomMat(int which)
+        void OpenMatPopup(int which)
         {
+            if (matPopup == null) return;
+            if (matPopup.gameObject.activeSelf && matPopupWhich == which)
+            {
+                matPopup.gameObject.SetActive(false);
+                matPopupWhich = -1;
+                return;
+            }
+            matPopupWhich = which;
+            float y = which == 0 ? 300f : (which == 1 ? 334f : 368f);
+            matPopup.anchoredPosition = new Vector2(160f, -y);
+            matPopup.gameObject.SetActive(true);
+        }
+
+        void SelectRoomMat(int optionIndex)
+        {
+            string name = RoomBuilder.MaterialNames[Mathf.Clamp(optionIndex, 0, RoomBuilder.MaterialNames.Length - 1)];
             SettingsData d = SettingsStore.Current;
-            if (which == 0) { d.roomWallMat = RoomBuilder.Cycle(d.roomWallMat); if (wallMatText != null) wallMatText.text = RoomBuilder.LabelOf(d.roomWallMat); }
-            else if (which == 1) { d.roomFloorMat = RoomBuilder.Cycle(d.roomFloorMat); if (floorMatText != null) floorMatText.text = RoomBuilder.LabelOf(d.roomFloorMat); }
-            else { d.roomCeilingMat = RoomBuilder.Cycle(d.roomCeilingMat); if (ceilingMatText != null) ceilingMatText.text = RoomBuilder.LabelOf(d.roomCeilingMat); }
+            if (matPopupWhich == 0) d.roomWallMat = name;
+            else if (matPopupWhich == 1) d.roomFloorMat = name;
+            else if (matPopupWhich == 2) d.roomCeilingMat = name;
+            if (matPopup != null) matPopup.gameObject.SetActive(false);
+            matPopupWhich = -1;
+            RefreshRoomMatLabels();
             SettingsStore.MarkDirty();
             RoomBuilder.ApplyRuntimeMaterials();
             RefreshRoomReflectUI();
+        }
+
+        void OnRoomDefaultClicked()
+        {
+            SettingsData d = SettingsStore.Current;
+            d.roomWallMat = "Plaster";
+            d.roomFloorMat = "Carpet";
+            d.roomCeilingMat = "Plaster";
+            if (matPopup != null) matPopup.gameObject.SetActive(false);
+            matPopupWhich = -1;
+            RefreshRoomMatLabels();
+            SettingsStore.MarkDirty();
+            RoomBuilder.ApplyRuntimeMaterials();
+            RefreshRoomReflectUI();
+        }
+
+        void RefreshRoomMatLabels()
+        {
+            SettingsData d = SettingsStore.Current;
+            if (wallMatText != null) wallMatText.text = RoomBuilder.LabelOf(d.roomWallMat);
+            if (floorMatText != null) floorMatText.text = RoomBuilder.LabelOf(d.roomFloorMat);
+            if (ceilingMatText != null) ceilingMatText.text = RoomBuilder.LabelOf(d.roomCeilingMat);
         }
 
         void RefreshRoomReflectUI()
