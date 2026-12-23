@@ -1,6 +1,6 @@
 # SpatialTheater
 
-> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v38_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v38/SpatialTheater_v38_win64.zip)（182 MB，解压运行 `SpatialTheater.exe`，内含中文 `使用说明.txt`）  
+> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v40_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v40/SpatialTheater_v40_win64.zip)（约 281 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
 > 全部版本：[Releases](https://github.com/jiangxiaobai-xb/SpatialTheater/releases)
 
 Windows / VR spatial-audio theater built with Unity 2022.3.
@@ -8,11 +8,17 @@ Windows / VR spatial-audio theater built with Unity 2022.3.
 - Decodes multichannel audio (FLAC / MP3 / AAC / AC3 / DTS / MKA / …) with ffmpeg, splits every channel onto its own streamed voice, and renders each voice at its speaker position with Steam Audio HRTF + reflections.
 - Bass management (12-detent crossover, LFE playback trim), 12-band full-range EQ, per-channel delay/trim, force-all-channels upmix, 3D room + ocean scenes, video playback, and a NetEase-style lyric page on the big screen.
 - Output routing: binaural HRTF (default, any headphones/speakers) or real 5.1 / 7.1 speaker layouts (1:1 channel mapping onto a matching Windows audio endpoint, automatic fallback to binaural when the device is stereo).
+- Video via embedded **LibVLC 4 / vlc-unity** (mp4, mkv, ts, m2ts, HEVC, D3D11VA hardware decode; automatic fallback to Unity VideoPlayer) with **multi audio track** switching in the transport panel.
+- **Speaker placement mode**: drag speakers in 3D, fine 3-axis + yaw gizmo, positions/rotations persisted with automatic distance-delay recalculation; an experimental **source directivity** mode (speaker orientation affects sound via Steam Audio).
+- **AmbiX** (Ambisonics) file detection & decoding into a Steam Audio ambisonic source (1st-order effective; higher orders truncated).
+- Remappable keyboard shortcuts (33 actions, saved to `keybindings.cfg`), Apple-style UI with eased micro-animations.
 - Desktop (mouse-look) and VR modes.
+
+> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); not a Dolby Atmos object decoder; online lyrics use the unofficial `music.163.com` endpoint; decoded PCM is cached under `%TEMP%\SpatialTheater` (6 GB LRU quota). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms.
 
 ## Run
 
-Download `SpatialTheater_v38_win64.zip`, unzip, run `SpatialTheater.exe`.
+Download `SpatialTheater_v40_win64.zip`, unzip, run `SpatialTheater.exe`.
 
 Full manual (Chinese): [使用说明.md](使用说明.md)
 
