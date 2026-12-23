@@ -1,5 +1,16 @@
 # Changelog
 
+## v40 — LibVLC video backend, multi audio tracks, speaker placement, AmbiX, experiments & UI polish
+- **LibVLC video backend**: video (mp4, mkv, ts, m2ts, HEVC, …) now plays through an embedded vlc-unity / LibVLC 4 pipeline with D3D11VA hardware decoding; automatic fallback to Unity VideoPlayer if the VLC plugins are missing. Tested up to 4K.
+- **Multi audio track selection**: mkv/ts files with several audio tracks — TRANSPORT panel shows `音轨 n/N` (language / channels), click to cycle; selection persists per file and playback resumes at the same position.
+- **Speaker placement mode (`P`)**: drag each speaker in world space, see live coordinates; camera stays movable (right-drag look, WASD walk, arrows/Shift+Q/E turn). Positions are saved and auto distance-delay is recalculated. 「恢复默认位置」 button resets everything.
+- **3-axis gizmo + rotation (`R` in placement mode)**: red/green/blue arrows move along X/Y/Z (1 cm snap), orange ring rotates yaw (1° snap); hold Shift for fine 0.1° / 1 mm. Per-speaker yaw is persisted.
+- **AmbiX (Ambisonics)**: 4 / 9 / 16-channel AmbiX files are detected and decoded through Steam Audio's ambisonic source (higher orders truncated to 1st order).
+- **Remappable keys**: new key-settings window (「按键设置…」 in SPATIAL card), 33 actions, conflict swap, saved to `keybindings.cfg`, reset-to-defaults.
+- **Experiments panel (behind the camera)**: 「实验玩法 EXPERIMENTS」 with **source directivity** — speaker orientation (placement yaw) now really affects the sound via Steam Audio directivity (weight & sharpness sliders, LFE unaffected).
+- **Fixes**: lyrics screen now depth-tests against 3D geometry (speakers in front correctly occlude it); capsule / pill buttons no longer deform into a teardrop shape on the right end.
+- **Apple-style micro-animations**: buttons grow on hover and squish on press with eased springs; toggle knobs slide smoothly; slider thumbs grow on hover/drag.
+
 ## v38 — Queue editor, spectrum, presets, drop, subtitles, loudness & tidy layout
 - v37.1–v37.7 cumulative: queue editor panel, 16-bar spectrum, media keys, H hide panels; tuning presets (3) & camera presets (3); drag-and-drop media/m3u; sidecar .srt subtitles; metadata tags; 7.1 pink-noise channel test; loudness normalization (-18 dBFS target, ±12 dB); follow-camera speaker billboard fix; all panels arranged right-side matching reference layout (settings v8 migration).
 
