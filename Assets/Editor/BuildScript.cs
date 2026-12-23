@@ -37,8 +37,11 @@ namespace SpatialTheater.EditorTools
                 QualitySettings.antiAliasing = 4;
                 QualitySettings.vSyncCount = 1;
 
-                Directory.CreateDirectory(OutputDir);
-                string exePath = Path.Combine(OutputDir, ExeName).Replace('\\', '/');
+                // v41.4: optional alternate output dir so a build can run while an older exe is still open
+                string outDir = Environment.GetEnvironmentVariable("ST_OUTPUT_DIR");
+                if (string.IsNullOrEmpty(outDir)) outDir = OutputDir;
+                Directory.CreateDirectory(outDir);
+                string exePath = Path.Combine(outDir, ExeName).Replace('\\', '/');
 
                 var opts = new BuildPlayerOptions
                 {

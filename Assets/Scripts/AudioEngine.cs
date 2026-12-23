@@ -239,7 +239,20 @@ namespace SpatialTheater
                     p.y = Mathf.Clamp(p.y, 0.25f, RoomBuilder.Height - 0.2f);
                 }
                 v.scaledPos = p;
-                if (v.go != null) v.go.transform.position = p;
+                if (v.go != null)
+                {
+                    v.go.transform.position = p;
+                    // keep audio directivity aimed at the listener as ADM objects move
+                    if (SettingsStore.Current.sourceDirectivity && !v.info.isLfe)
+                    {
+                        SpeakerVisual vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
+                        float yawOff = vis != null ? vis.yawOffset : 0f;
+                        Vector3 toL = refPos - p;
+                        toL.y = 0f;
+                        if (toL.sqrMagnitude > 0.001f)
+                            v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                    }
+                }
             }
             if (doLog)
             {
@@ -744,15 +757,23 @@ namespace SpatialTheater
             {
                 Voice v = voices[i];
                 if (v.go == null) continue;
-                SpeakerVisual vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
+                bool use = on && !v.info.isLfe;
+                SpeakerVisual vis = use ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
                 float yawOff = vis != null ? vis.yawOffset : 0f;
-                Vector3 toL = new Vector3(0f, RoomBuilder.ListenerHeight, 0f) - v.go.transform.position;
-                toL.y = 0f;
-                if (toL.sqrMagnitude > 0.001f)
-                    v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                if (use)
+                {
+                    Vector3 toL = new Vector3(0f, RoomBuilder.ListenerHeight, 0f) - v.go.transform.position;
+                    toL.y = 0f;
+                    if (toL.sqrMagnitude > 0.001f)
+                        v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                }
+                else
+                {
+                    // root rotation is only for audio directivity; keep it neutral when off
+                    v.go.transform.rotation = Quaternion.identity;
+                }
                 if (v.sa != null)
                 {
-                    bool use = on && !v.info.isLfe;
                     v.sa.directivity = use;
                     v.sa.directivityInput = SteamAudio.DirectivityInput.SimulationDefined;
                     if (use)

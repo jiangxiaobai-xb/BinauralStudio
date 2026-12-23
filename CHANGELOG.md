@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.4 — Speaker facing fix (default orientation + directivity)
+- Fixed speaker boxes facing the wrong direction: the visual child inherited the speaker root's directivity rotation on top of its own orientation, doubling the yaw (e.g. FC ended up facing away from the listener). Speaker visuals now compute their world yaw directly every frame: face the listener / initial camera center by default, or the live camera when "follow camera" is on.
+- Speaker root rotation is now only used for audio directivity (reset to identity when directivity is off); moving ADM objects keep their directivity aimed at the listener when directivity is enabled.
+- Front-channel (FC) visual box is nudged in front of the screen plane correctly (local-space offset sign fixed).
+
 ## v41.3 — Faster Atmos export + progressive ADM playback
 - Atmos export now pipes ffmpeg's elementary-stream output straight into oadec's stdin (`-` input), so stripping and ADM decoding overlap instead of running back-to-back; the temporary `.eac3/.thd` file is no longer written. On an 8 GB 1 h 4K episode: ~96 s total instead of ~158 s (dump 96 s + oadec 62 s). Fallback to the old two-step file mode if the pipe fails.
 - ADM (Atmos) playback now uses the progressive segmented PcmStore as well: playback starts after the first two 15 s segments (~30 s) instead of fully decoding the entire 25-channel ADM WAV (previously up to ~17 GB / minutes for a 1 h episode).

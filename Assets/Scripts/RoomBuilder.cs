@@ -192,7 +192,8 @@ namespace SpatialTheater
             // but draw the visual box in front of the screen so it stays visible.
             Vector3 visualOffset = Vector3.zero;
             if (speakerGo.transform.position.z > ScreenZ - 0.15f)
-                visualOffset = new Vector3(0f, 0f, ScreenZ - 0.35f - speakerGo.transform.position.z);
+                // local +Z faces the listener (usually -Z world), so offset must be negated in local space
+                visualOffset = new Vector3(0f, 0f, speakerGo.transform.position.z - (ScreenZ - 0.35f));
 
             var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = "Box";
@@ -242,8 +243,6 @@ namespace SpatialTheater
     {
         public bool Visible = true;
         public float yawOffset = 0f;   // v40.2: placement gizmo yaw adjustment (degrees)
-        Quaternion homeRot;
-        bool homeCaptured;
 
         public void SetVisible(bool v)
         {
@@ -251,29 +250,23 @@ namespace SpatialTheater
             if (gameObject.activeSelf != v) gameObject.SetActive(v);
         }
 
-        void CaptureHome()
-        {
-            if (!homeCaptured) { homeRot = transform.rotation; homeCaptured = true; }
-        }
-
-        // With "follow camera" ON the speaker box faces the viewer (yaw only, upright);
-        // otherwise it keeps its room-facing orientation.
+        // v41.4: always derive world facing directly (yaw only, upright) instead of caching a
+        // home rotation: with "follow camera" ON face the live camera, otherwise face the
+        // listener / initial camera center. Setting world rotation also avoids inheriting the
+        // speaker root's directivity rotation (which previously doubled the visual yaw).
         void LateUpdate()
         {
-            CaptureHome();
             AudioEngine eng = AudioEngine.Instance;
             Camera cam = Camera.main;
+            Vector3 target;
             if (eng != null && eng.followCamera && cam != null)
-            {
-                Vector3 to = cam.transform.position - transform.position;
-                to.y = 0f;
-                if (to.sqrMagnitude > 0.0001f)
-                {
-                    transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up) * Quaternion.Euler(0f, yawOffset, 0f);
-                    return;
-                }
-            }
-            transform.rotation = homeRot * Quaternion.Euler(0f, yawOffset, 0f);
+                target = cam.transform.position;
+            else
+                target = new Vector3(0f, RoomBuilder.ListenerHeight, 0f);
+            Vector3 to = target - transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.0001f)
+                transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up) * Quaternion.Euler(0f, yawOffset, 0f);
         }
     }
 
