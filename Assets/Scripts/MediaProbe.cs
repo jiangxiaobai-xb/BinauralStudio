@@ -17,6 +17,7 @@ namespace SpatialTheater
         public int sampleRate;
         public string language;
         public string title;
+        public bool atmos;          // v40.9: profile says "Dolby ... Atmos" (E-AC-3 JOC / TrueHD)
 
         public string ShortTag
         {
@@ -44,6 +45,7 @@ namespace SpatialTheater
         public bool supported;
         public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
         public int ambiOrder;      // 1..3
+        public bool atmos;         // v40.9: selected audio stream carries Atmos objects
         public AdmProgram adm;     // v40.8: ADM BWF object metadata (null for normal files)
         // ---- v40: video + all audio streams
         public bool hasVideo;
@@ -66,6 +68,7 @@ namespace SpatialTheater
             public int index;
             public string codec_type;
             public string codec_name;
+            public string profile;
             public string sample_rate;
             public string channel_layout;
             public int channels;
@@ -112,7 +115,7 @@ namespace SpatialTheater
             }
 
             string args = "-v error " +
-                          "-show_entries stream=index,codec_type,codec_name,channels,channel_layout,sample_rate,duration,width,height" +
+                          "-show_entries stream=index,codec_type,codec_name,profile,channels,channel_layout,sample_rate,duration,width,height" +
                           ":stream_tags=language,title:stream_disposition=attached_pic:format=duration:format_tags=title,artist,album -of json " + Quote(filePath);
             string stdout, stderr;
             int code = Run(FfprobeExe, args, 30000, null, out stdout, out stderr);
@@ -171,6 +174,7 @@ namespace SpatialTheater
                     channelLayout = ps.channel_layout,
                     language = ps.tags != null ? ps.tags.language : null,
                     title = ps.tags != null ? ps.tags.title : null,
+                    atmos = !string.IsNullOrEmpty(ps.profile) && ps.profile.IndexOf("Atmos", StringComparison.OrdinalIgnoreCase) >= 0,
                 };
                 int asr;
                 if (int.TryParse(ps.sample_rate, out asr)) a.sampleRate = asr;

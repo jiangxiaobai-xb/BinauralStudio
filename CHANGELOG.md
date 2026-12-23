@@ -1,5 +1,11 @@
 # Changelog
 
+## v40.9 — One-click Atmos playback (ffmpeg + oadec -> ADM)
+- Dolby Atmos streams are detected from ffprobe's stream profile (`Dolby Digital Plus + Dolby Atmos`, `Dolby TrueHD + Dolby Atmos`).
+- Opening such a file (e.g. a WEB-DL mkv with E-AC-3 JOC) now automatically: strips the selected audio stream with ffmpeg (`-c copy`, raw `.eac3`/`.thd`), runs `oadec.exe decode --format adm -p 3`, parses the resulting ADM BWF and plays it with the v40.8 object-trajectory engine. No manual pre-conversion needed.
+- ADM export is cached under `%TEMP%/SpatialTheater/adm/<hash>/adm.wav` (reused on later opens/stream switches), with a disk-space guard before exporting; raw elementary stream is removed after a successful export.
+- Bundle `oadec.exe` (v0.18.0, GPLv3) next to ffmpeg in `Assets/StreamingAssets/ffmpeg/`; `tools/fetch-deps.ps1` downloads it (`-SkipOadec` to skip). Docs / third-party notices updated.
+
 ## v40.8 — ADM BWF object playback (Atmos object trajectories)
 - WAV files that carry ADM metadata (`axml` + `chna` chunks, e.g. `oadec decode --format adm`) are detected automatically.
 - New `AdmBwf` parser reads the channel table, maps every WAV channel to its ADM object/channel format, and extracts all `audioBlockFormat` position keyframes (Cartesian XYZ / spherical, `rtime`, `duration`, `jumpPosition` interpolation).

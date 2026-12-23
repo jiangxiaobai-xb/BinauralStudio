@@ -14,7 +14,7 @@ Windows / VR spatial-audio theater built with Unity 2022.3.
 - Remappable keyboard shortcuts (33 actions, saved to `keybindings.cfg`), Apple-style UI with eased micro-animations.
 - Desktop (mouse-look) and VR modes.
 
-> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); not a Dolby Atmos object decoder; online lyrics use the unofficial `music.163.com` endpoint; decoded PCM is cached under `%TEMP%\SpatialTheater` (6 GB LRU quota). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms.
+> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics use the unofficial `music.163.com` endpoint; decoded PCM is cached under `%TEMP%\SpatialTheater` (6 GB LRU quota). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms.
 
 ## Run
 
@@ -31,6 +31,7 @@ Full manual (Chinese): [使用说明.md](使用说明.md)
   ```
   or provide them yourself:
   - `Assets/StreamingAssets/ffmpeg/ffmpeg.exe` + `ffprobe.exe` — any Windows ffmpeg build (GPL/LGPL). `fetch-deps.ps1` uses gyan.dev *release essentials*.
+  - `Assets/StreamingAssets/ffmpeg/oadec.exe` — oadec v0.18.0 (GPLv3, <https://github.com/blast1see/oadec>) for Atmos -> ADM BWF export; `fetch-deps.ps1` downloads it.
   - `Assets/Plugins/SteamAudio/` — the official Steam Audio Unity plugin **v4.8.1** (Apache-2.0): <https://github.com/ValveSoftware/steam-audio/releases/download/v4.8.1/steamaudio_unity_4.8.1.zip> (API names/behavior differ in other versions)
 - Batch build:
 
@@ -53,7 +54,7 @@ CHANGELOG.md           release history
 
 ## Third-party
 
-Steam Audio v4.8.1 (Apache-2.0, Valve) · FFmpeg n8.1.4 GPLv3 build (external binaries) · Unity 2022.3 · online lyric lookup via music.163.com.
+Steam Audio v4.8.1 (Apache-2.0, Valve) · FFmpeg n8.1.4 GPLv3 build (external binaries) · oadec v0.18.0 (GPLv3, external binary) · Unity 2022.3 · online lyric lookup via music.163.com.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 

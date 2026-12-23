@@ -1,8 +1,9 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Fetch the two binary dependencies that are not committed to this repository:
+  Fetch the binary dependencies that are not committed to this repository:
     - FFmpeg + ffprobe            -> Assets/StreamingAssets/ffmpeg/
+    - oadec (Atmos -> ADM BWF)    -> Assets/StreamingAssets/ffmpeg/
     - Steam Audio Unity 4.8.1     -> Assets/Plugins/SteamAudio/
 .PARAMETER FfmpegUrl
   Any Windows FFmpeg zip that contains ffmpeg.exe and ffprobe.exe.
@@ -15,7 +16,9 @@
 param(
     [string]$FfmpegUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
     [string]$SteamAudioUrl = "https://github.com/ValveSoftware/steam-audio/releases/download/v4.8.1/steamaudio_unity_4.8.1.zip",
+    [string]$OadecUrl = "https://github.com/blast1see/oadec/releases/download/v0.18.0/oadec-v0.18.0-windows-x64.zip",
     [switch]$SkipFfmpeg,
+    [switch]$SkipOadec,
     [switch]$SkipSteamAudio
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +47,16 @@ try {
         Copy-Item $exes.FullName (Join-Path $outDir "ffmpeg.exe") -Force
         Copy-Item $probes.FullName (Join-Path $outDir "ffprobe.exe") -Force
         Write-Host ("FFmpeg installed: " + (& (Join-Path $outDir "ffmpeg.exe") -version 2>&1 | Select-Object -First 1))
+    }
+
+    if (-not $SkipOadec) {
+        $oa = Get-Zip $OadecUrl "oadec"
+        $oadec = Get-ChildItem $oa -Recurse -Filter "oadec.exe" | Select-Object -First 1
+        if (-not $oadec) { throw "oadec.exe not found in the archive" }
+        $outDir = Join-Path $root "Assets\StreamingAssets\ffmpeg"
+        New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+        Copy-Item $oadec.FullName (Join-Path $outDir "oadec.exe") -Force
+        Write-Host ("oadec installed: " + (& (Join-Path $outDir "oadec.exe") --version 2>&1 | Select-Object -First 1))
     }
 
     if (-not $SkipSteamAudio) {

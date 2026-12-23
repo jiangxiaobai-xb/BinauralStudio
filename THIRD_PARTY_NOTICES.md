@@ -18,6 +18,17 @@ third-party components, which remain under their own licenses:
 - The source repository does **not** contain the FFmpeg binaries; you may supply any
   FFmpeg build yourself (GPL or LGPL) when building from source.
 
+## oadec (oadec.exe)
+
+- **What**: oadec v0.18.0 Windows x64 (`Assets/StreamingAssets/ffmpeg/oadec.exe`), an external
+  tool that decodes Dolby Atmos (E-AC-3 JOC / TrueHD) elementary streams to ADM BWF.
+- **License**: GNU General Public License v3 (GPLv3) — <https://github.com/blast1see/oadec>
+  (release `v0.18.0`, <https://github.com/blast1see/oadec/releases/tag/v0.18.0>).
+- **Provenance**: official GitHub release asset `oadec-v0.18.0-windows-x64.zip`.
+- Invoked as a separate process for Atmos files; not linked into SpatialTheater's own code.
+- Because the release archive includes this GPLv3 binary (alongside FFmpeg), **the release
+  archive as a whole is distributed under GPLv3** with respect to these components.
+
 ## Steam Audio Unity plugin
 
 - **What**: Valve Steam Audio Unity plugin v4.8.1 (`Assets/Plugins/SteamAudio/`), not

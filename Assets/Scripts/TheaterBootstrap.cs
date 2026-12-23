@@ -822,6 +822,7 @@ namespace SpatialTheater
                 if (sel < 0 || sel >= info.audioStreams.Count) sel = 0;
                 audioTrack = sel;
                 info.audioStreamIndex = sel;
+                info.atmos = info.audioStreams[sel].atmos;
                 var sbT = new System.Text.StringBuilder();
                 for (int i = 0; i < info.audioStreams.Count; i++)
                 {
@@ -834,6 +835,59 @@ namespace SpatialTheater
                     userPick ? "user" : "auto", info.audioStreams[sel].ShortTag, sbT.ToString()));
             }
 
+            // ---- v40.9: Atmos stream -> auto export ADM BWF via oadec, then play as ADM objects
+            MediaInfo decodeInfo = info;
+            if (info.atmos && !info.ambisonic)
+            {
+                if (!AdmExport.Available)
+                {
+                    Debug.LogWarning("[ST][ADM] Atmos detected but oadec.exe/ffmpeg.exe missing -> fall back to normal decode");
+                }
+                else
+                {
+                    Debug.Log(string.Format("[ST][ADM] Atmos stream detected ({0}); exporting ADM via oadec…", info.codec));
+                    string admErr = null;
+                    string admWav = null;
+                    Task admTask = Task.Run(delegate
+                    {
+                        admWav = AdmExport.Prepare(info, info.audioStreamIndex, delegate (string s) { statusLine = s; }, delegate { return cancelDecode; }, out admErr);
+                    });
+                    while (!admTask.IsCompleted) yield return null;
+                    if (admTask.IsFaulted || string.IsNullOrEmpty(admWav))
+                    {
+                        if (cancelDecode)
+                        {
+                            Debug.Log("[ST][ADM] export canceled by user");
+                            cancelDecode = false; progress = 0f; statusLine = ""; busy = false;
+                            string nx0 = pendingPath; pendingPath = null;
+                            if (!string.IsNullOrEmpty(nx0)) StartCoroutine(LoadRoutine(nx0, false));
+                            yield break;
+                        }
+                        string em = admTask.IsFaulted && admTask.Exception != null
+                            ? admTask.Exception.GetBaseException().Message
+                            : (admErr ?? "unknown");
+                        Debug.LogWarning("[ST][ADM] auto export failed: " + em);
+                        Fail("ADM 导出失败: " + em);
+                        yield break;
+                    }
+                    MediaInfo ai = null;
+                    Task ap = Task.Run(delegate { ai = MediaProbe.Probe(admWav); });
+                    while (!ap.IsCompleted) yield return null;
+                    if (ai == null || !ai.ok || ai.adm == null)
+                    {
+                        Fail("ADM 解析失败: " + (ai != null ? (ai.error ?? "no ADM metadata") : "probe failed"));
+                        yield break;
+                    }
+                    ai.hasVideo = info.hasVideo;
+                    ai.videoWidth = info.videoWidth;
+                    ai.videoHeight = info.videoHeight;
+                    ai.title = info.title; ai.artist = info.artist; ai.album = info.album;
+                    decodeInfo = ai;
+                    Debug.Log(string.Format("[ST][ADM] auto export ok: src={0} admWav={1} channels={2} objects={3} bed={4} keyframes={5}",
+                        Path.GetFileName(path), Path.GetFileName(admWav), ai.channels, ai.adm.objectCount, ai.adm.bedCount, ai.adm.keyframeCount));
+                }
+            }
+
             // ---- decode (ffmpeg channelsplit -> raw PCM per channel) on a worker thread
             statusLine = "解码中…  (ESC 取消)";
             DecodeResult dr = null;
@@ -841,7 +895,7 @@ namespace SpatialTheater
             float measuredGainDb = 0f;
             Task dec = Task.Run(delegate
             {
-                dr = Decoder.Decode(info, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
+                dr = Decoder.Decode(decodeInfo, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
                 if (dr != null && dr.ok && !info.ambisonic) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
             });
             while (!dec.IsCompleted)
@@ -909,12 +963,12 @@ namespace SpatialTheater
             else
             {
                 List<ChannelInfo> channels = null;
-                if (info.adm != null)
+                if (decodeInfo.adm != null)
                 {
                     channels = new List<ChannelInfo>();
-                    for (int c = 0; c < info.channels; c++)
+                    for (int c = 0; c < decodeInfo.channels; c++)
                     {
-                        AdmTrack tr = (info.adm.byChannel != null && c < info.adm.byChannel.Length) ? info.adm.byChannel[c] : null;
+                        AdmTrack tr = (decodeInfo.adm.byChannel != null && c < decodeInfo.adm.byChannel.Length) ? decodeInfo.adm.byChannel[c] : null;
                         channels.Add(new ChannelInfo
                         {
                             index = c,
@@ -924,7 +978,7 @@ namespace SpatialTheater
                         });
                     }
                 }
-                if (channels == null) channels = ChannelLayout.BuildChannels(info.layout, info.channels);
+                if (channels == null) channels = ChannelLayout.BuildChannels(decodeInfo.layout, decodeInfo.channels);
                 string[] pcmPaths = dr.pcmPaths;
                 if (SettingsStore.Current.forceAllChannels)
                 {
@@ -937,7 +991,7 @@ namespace SpatialTheater
                     pcmPaths = ep;
                 }
                 engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
-                if (info.adm != null) engine.AttachAdm(info.adm);
+                if (decodeInfo.adm != null) engine.AttachAdm(decodeInfo.adm);
                 bool ln = SettingsStore.Current.loudnessNormalize;
                 engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
                 engine.trackMeta = info.Meta ?? "";
@@ -972,7 +1026,7 @@ namespace SpatialTheater
                 for (int i = 0; i < channels.Count; i++)
                     sb.Append(i).Append("=").Append(channels[i].name).Append(' ');
                 Debug.Log(string.Format("[ST][Ready] layout={0} channels={1} [{2}] clipLength={3:F2}s samples={4} streaming=1 spatializer={5}",
-                    info.layout, channels.Count, sb.ToString().Trim(), engine.duration, dr.totalSamples,
+                    decodeInfo.layout, channels.Count, sb.ToString().Trim(), engine.duration, dr.totalSamples,
                     AudioSettings.GetSpatializerPluginName()));
             }
 
