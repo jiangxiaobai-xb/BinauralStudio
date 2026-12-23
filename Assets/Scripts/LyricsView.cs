@@ -259,7 +259,7 @@ namespace SpatialTheater
                 return;
             }
 
-            hint = "正在搜索歌词…";
+            hint = "正在加载歌词…";
             int g = ++gen;
             workerDone = false;
             string p = trackPath;
@@ -290,12 +290,20 @@ namespace SpatialTheater
                 if (ls == null || ls.Count == 0) { ls = LoadEmbedded(path, out src); if (ls != null && ls.Count == 0) ls = null; }
                 if (ls == null)
                 {
-                    string lyric = NetEaseFetch(song, artist, out src);
+                    // v41.12: no built-in online source; optional user-supplied URL template
+                    string lyric = CustomFetch(song, artist, out src);
                     List<Line> parsed = ParseLrc(lyric);
                     if (parsed != null && parsed.Count > 0) ls = parsed;
-                    else if (!string.IsNullOrEmpty(lyric)) hintTry = "在线歌词无时间轴";
+                    else if (!string.IsNullOrEmpty(lyric)) hintTry = "自定义歌词源无时间轴";
                 }
-                if (ls == null) { hintTry = "未找到歌词（" + song + "）"; src = ""; }
+                if (ls == null)
+                {
+                    bool hasUrl = !string.IsNullOrWhiteSpace(SettingsStore.Current.lyricsSourceUrl);
+                    hintTry = hasUrl
+                        ? "未找到歌词（" + song + "）· 自定义源无结果"
+                        : "未找到歌词（" + song + "）· 可在「实验玩法」填写歌词源 URL";
+                    src = "";
+                }
             }
             catch (Exception e)
             {
@@ -469,7 +477,6 @@ namespace SpatialTheater
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
                 req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SpatialTheater/1.0";
-                req.Referer = "https://music.163.com/";
                 req.Accept = "application/json, text/plain, */*";
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {
@@ -495,50 +502,35 @@ namespace SpatialTheater
             }
         }
 
-        static string NetEaseFetch(string song, string artist, out string src)
+        /// <summary>v41.12: user-configured lyric URL template (supports {song}/{title}/{artist}/{query}).
+        /// No built-in online provider: empty setting disables online lookup entirely.</summary>
+        static string CustomFetch(string song, string artist, out string src)
         {
             src = "";
+            string tpl = SettingsStore.Current.lyricsSourceUrl;
+            if (string.IsNullOrWhiteSpace(tpl)) return null;
             if (string.IsNullOrEmpty(song)) return null;
-            string q = (song + " " + (artist ?? "")).Trim();
-            string keyword = Uri.EscapeDataString(q);
-            string searchJson = null;
             try
             {
-                searchJson = HttpGet("https://music.163.com/api/search/get/web?s=" + keyword + "&type=1&limit=5&offset=0", 6000, out int st1);
-                if (string.IsNullOrEmpty(searchJson))
-                    searchJson = HttpGet("http://music.163.com/api/search/get/web?s=" + keyword + "&type=1&limit=5&offset=0", 6000, out st1);
-                if (string.IsNullOrEmpty(searchJson)) return null;
-
-                var ids = Regex.Matches(searchJson, "\"id\"\\s*:\\s*(\\d+)");
-                var names = Regex.Matches(searchJson, "\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-                if (ids.Count == 0) return null;
-
-                // pick the first candidate whose name shares characters with the song title (else first)
-                int pick = 0;
-                for (int i = 0; i < ids.Count && i < names.Count; i++)
-                {
-                    string nm = UnescapeJson(names[i].Groups[1].Value);
-                    if (nm.IndexOf(song, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        song.IndexOf(nm, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        pick = i;
-                        break;
-                    }
-                }
-                string id = ids[pick].Groups[1].Value;
-
-                string lyricJson = HttpGet("https://music.163.com/api/song/lyric?id=" + id + "&lv=1&kv=1&tv=-1", 6000, out int st2);
-                if (string.IsNullOrEmpty(lyricJson)) return null;
-                var m = Regex.Match(lyricJson, "\"lyric\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-                if (!m.Success) return null;
-                string lrc = UnescapeJson(m.Groups[1].Value);
-                if (string.IsNullOrEmpty(lrc)) return null;
-                src = "网易云在线";
-                return lrc;
+                string title = Uri.EscapeDataString(song ?? "");
+                string art = Uri.EscapeDataString(artist ?? "");
+                string query = Uri.EscapeDataString(((artist ?? "") + " " + (song ?? "")).Trim());
+                string url = tpl.Trim()
+                    .Replace("{song}", title).Replace("{title}", title)
+                    .Replace("{artist}", art).Replace("{query}", query);
+                if (url.IndexOf("://", StringComparison.Ordinal) < 0) return null;
+                int st;
+                string body = HttpGet(url, 8000, out st);
+                if (string.IsNullOrEmpty(body)) return null;
+                var m = Regex.Match(body, "\"lyric\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+                if (m.Success) body = UnescapeJson(m.Groups[1].Value);
+                if (string.IsNullOrWhiteSpace(body)) return null;
+                src = "自定义源";
+                return body;
             }
             catch (Exception e)
             {
-                Debug.LogWarning("[ST][Lyrics] online fetch failed: " + e.Message);
+                Debug.LogWarning("[ST][Lyrics] custom fetch failed: " + e.Message);
                 return null;
             }
         }

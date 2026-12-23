@@ -27,6 +27,8 @@ namespace SpatialTheater
         public PlacementController placer;
 
         public bool busy;
+        public bool admExporting;
+        public float admExportStart;
         public string statusLine = "";
         public float progress;
         public string errorText = "";
@@ -886,11 +888,14 @@ namespace SpatialTheater
                     Debug.Log(string.Format("[ST][ADM] Atmos stream detected ({0}); exporting ADM via oadec…", info.codec));
                     string admErr = null;
                     string admWav = null;
+                    admExporting = true;
+                    admExportStart = Time.unscaledTime;
                     Task admTask = Task.Run(delegate
                     {
                         admWav = AdmExport.Prepare(info, info.audioStreamIndex, delegate (string s) { statusLine = s; }, delegate { return cancelDecode; }, out admErr);
                     });
                     while (!admTask.IsCompleted) yield return null;
+                    admExporting = false;
                     if (admTask.IsFaulted || string.IsNullOrEmpty(admWav))
                     {
                         if (cancelDecode)

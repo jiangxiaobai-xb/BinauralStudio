@@ -48,9 +48,11 @@ namespace SpatialTheater
 
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
-        UiToggle dirToggle;
+        UiToggle dirToggle, admOffsetToggle;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
+        Text wallMatText, floorMatText, ceilingMatText;
+        InputField lyricsUrlInput;
 
         // ---- v40.2 key binding UI
         RectTransform keyOverlay;
@@ -160,6 +162,7 @@ namespace SpatialTheater
         float toastUntil = 0f;
         Canvas toastOverlay;
         Text toastOverlayText;
+        RectTransform toastOverlayBarFill;
 
         // ---- browser state
         bool browserOpen = false;
@@ -267,7 +270,7 @@ namespace SpatialTheater
             var trt = (RectTransform)tgo.transform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(20f, 4f);
+            trt.offsetMin = new Vector2(20f, 12f);
             trt.offsetMax = new Vector2(-20f, -4f);
             var t = tgo.AddComponent<Text>();
             t.font = UiKit.Font;
@@ -278,6 +281,30 @@ namespace SpatialTheater
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.raycastTarget = false;
+            // v41.12: indeterminate progress bar (Atmos export)
+            var barBgGo = new GameObject("BarBg", typeof(RectTransform));
+            barBgGo.transform.SetParent(bgGo.transform, false);
+            var brt2 = (RectTransform)barBgGo.transform;
+            brt2.anchorMin = new Vector2(0f, 0f);
+            brt2.anchorMax = new Vector2(1f, 0f);
+            brt2.pivot = new Vector2(0.5f, 0f);
+            brt2.offsetMin = new Vector2(40f, 12f);
+            brt2.offsetMax = new Vector2(-40f, 17f);
+            var barBg = barBgGo.AddComponent<Image>();
+            barBg.color = new Color(1f, 1f, 1f, 0.16f);
+            barBg.raycastTarget = false;
+            var barFillGo = new GameObject("BarFill", typeof(RectTransform));
+            barFillGo.transform.SetParent(barBgGo.transform, false);
+            var bfrt = (RectTransform)barFillGo.transform;
+            bfrt.anchorMin = new Vector2(0f, 0f);
+            bfrt.anchorMax = new Vector2(0.25f, 1f);
+            bfrt.offsetMin = Vector2.zero;
+            bfrt.offsetMax = Vector2.zero;
+            var barFill = barFillGo.AddComponent<Image>();
+            barFill.color = new Color(1f, 0.86f, 0.45f, 1f);
+            barFill.raycastTarget = false;
+            toastOverlayBarFill = bfrt;
+            barBgGo.SetActive(false);
             toastOverlay = cv;
             toastOverlayText = t;
             go.SetActive(false);
@@ -586,7 +613,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 268f;
+            const float W = 560f, H = 560f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -623,6 +650,45 @@ namespace SpatialTheater
             avLeadVal = UiKit.Label(root, "AvLeadVal", "0", 13, 474, 162, 70, 30, UiKit.TextMain, TextAnchor.MiddleRight);
 
             UiKit.Label(root, "DirInfo", "声源方向：摆位模式 R 旋转手柄转动音箱按朝向衰减；音画同步：画面偏慢时调大（正值=画面提前）", 11, 16, 204, W - 32, 44, UiKit.TextFaint, TextAnchor.MiddleLeft);
+
+            // ---- v41.12: experimental ADM object drag offsets
+            UiKit.Label(root, "AdmOffLabel", "ADM 对象拖动偏移（实验）", 14, 16, 258, 260, 32, UiKit.TextMain, TextAnchor.MiddleLeft);
+            admOffsetToggle = UiKit.Toggle(root, "AdmOffToggle", 290, 260, SettingsStore.Current.admObjectOffsetDrag, OnAdmOffsetToggle);
+
+            // ---- v41.12: room acoustic materials
+            UiKit.Label(root, "RoomWallLabel", "墙面材质  WALL", 13, 16, 300, 160, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var wallBtn = UiKit.Button(root, "WallMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomWallMat), 13, 180, 300, 140, 30, delegate { CycleRoomMat(0); });
+            wallMatText = wallBtn.transform.Find("Label").GetComponent<Text>();
+            UiKit.Label(root, "RoomFloorLabel", "地面材质  FLOOR", 13, 332, 300, 150, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var floorBtn = UiKit.Button(root, "FloorMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomFloorMat), 13, 480, 300, 64, 30, delegate { CycleRoomMat(1); });
+            floorMatText = floorBtn.transform.Find("Label").GetComponent<Text>();
+            UiKit.Label(root, "RoomCeilLabel", "天花材质  CEILING", 13, 16, 338, 160, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var ceilBtn = UiKit.Button(root, "CeilMatBtn", RoomBuilder.LabelOf(SettingsStore.Current.roomCeilingMat), 13, 180, 338, 140, 30, delegate { CycleRoomMat(2); });
+            ceilingMatText = ceilBtn.transform.Find("Label").GetComponent<Text>();
+
+            // ---- v41.12: lyrics custom source URL
+            UiKit.Label(root, "LyricsLabel", "歌词源 URL 模板（留空=仅本地 .lrc / 内嵌标签）", 13, 16, 380, W - 32, 24, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var urlGo = UiKit.Place(root, "LyricsUrlBg", 16, 408, W - 32, 32);
+            var urlImg = urlGo.gameObject.AddComponent<Image>();
+            urlImg.sprite = UiKit.Capsule(10);
+            urlImg.type = Image.Type.Sliced;
+            urlImg.color = UiKit.TrackBg;
+            var utxtGo = new GameObject("Text", typeof(RectTransform));
+            utxtGo.transform.SetParent(urlGo, false);
+            var urt = (RectTransform)utxtGo.transform;
+            urt.anchorMin = Vector2.zero; urt.anchorMax = Vector2.one;
+            urt.offsetMin = new Vector2(10f, 3f); urt.offsetMax = new Vector2(-10f, -3f);
+            var utxt = utxtGo.AddComponent<Text>();
+            utxt.font = UiKit.Font; utxt.fontSize = 13; utxt.color = UiKit.TextMain;
+            utxt.alignment = TextAnchor.MiddleLeft; utxt.supportRichText = false;
+            var uinp = urlGo.gameObject.AddComponent<InputField>();
+            uinp.textComponent = utxt; uinp.targetGraphic = urlImg;
+            uinp.lineType = InputField.LineType.SingleLine;
+            uinp.text = SettingsStore.Current.lyricsSourceUrl ?? "";
+            uinp.onEndEdit.AddListener(OnLyricsUrlChanged);
+            lyricsUrlInput = uinp;
+
+            UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质在下次加载场景后完全生效。", 11, 16, 450, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
             RefreshDirUI();
         }
 
@@ -670,6 +736,32 @@ namespace SpatialTheater
             if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
             if (avLeadBar != null) avLeadBar.SetValue(d.avVideoLeadMs);
             if (avLeadVal != null) avLeadVal.text = d.avVideoLeadMs.ToString("0");
+        }
+
+        void OnAdmOffsetToggle(bool v)
+        {
+            SettingsStore.Current.admObjectOffsetDrag = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Place] ADM object drag offsets=" + (v ? "ON" : "OFF"));
+        }
+
+        void CycleRoomMat(int which)
+        {
+            SettingsData d = SettingsStore.Current;
+            if (which == 0) { d.roomWallMat = RoomBuilder.Cycle(d.roomWallMat); if (wallMatText != null) wallMatText.text = RoomBuilder.LabelOf(d.roomWallMat); }
+            else if (which == 1) { d.roomFloorMat = RoomBuilder.Cycle(d.roomFloorMat); if (floorMatText != null) floorMatText.text = RoomBuilder.LabelOf(d.roomFloorMat); }
+            else { d.roomCeilingMat = RoomBuilder.Cycle(d.roomCeilingMat); if (ceilingMatText != null) ceilingMatText.text = RoomBuilder.LabelOf(d.roomCeilingMat); }
+            SettingsStore.MarkDirty();
+            RoomBuilder.ApplyRuntimeMaterials();
+        }
+
+        void OnLyricsUrlChanged(string s)
+        {
+            string v = (s ?? "").Trim();
+            SettingsStore.Current.lyricsSourceUrl = v;
+            SettingsStore.Save(true);
+            if (lyricsUrlInput != null && lyricsUrlInput.text != v) lyricsUrlInput.text = v;
+            Debug.Log("[ST][Lyrics] sourceUrl=" + (string.IsNullOrEmpty(v) ? "(local only)" : v));
         }
 
         void OnPresetClicked()
@@ -2398,8 +2490,31 @@ namespace SpatialTheater
         {
             if (toastOverlay != null)
             {
-                bool tshow = !string.IsNullOrEmpty(toastText) && Time.unscaledTime < toastUntil;
-                if (toastOverlay.gameObject.activeSelf != tshow) toastOverlay.gameObject.SetActive(tshow);
+                bool exporting = controller != null && controller.admExporting;
+                if (exporting)
+                {
+                    int sec = Mathf.Max(0, Mathf.FloorToInt(Time.unscaledTime - controller.admExportStart));
+                    string stage = string.IsNullOrEmpty(controller.statusLine) ? "Atmos 导出中…" : controller.statusLine;
+                    toastOverlayText.text = stage + "  已用 " + (sec / 60).ToString("0") + ":" + (sec % 60).ToString("00");
+                    if (!toastOverlay.gameObject.activeSelf) toastOverlay.gameObject.SetActive(true);
+                    if (toastOverlayBarFill != null)
+                    {
+                        if (!toastOverlayBarFill.parent.gameObject.activeSelf) toastOverlayBarFill.parent.gameObject.SetActive(true);
+                        float w = 0.15f + 0.7f * Mathf.PingPong(Time.unscaledTime * 0.6f, 1f);
+                        toastOverlayBarFill.anchorMin = new Vector2(0f, 0f);
+                        toastOverlayBarFill.anchorMax = new Vector2(w, 1f);
+                        toastOverlayBarFill.offsetMin = Vector2.zero;
+                        toastOverlayBarFill.offsetMax = Vector2.zero;
+                    }
+                }
+                else
+                {
+                    if (toastOverlayBarFill != null && toastOverlayBarFill.parent.gameObject.activeSelf)
+                        toastOverlayBarFill.parent.gameObject.SetActive(false);
+                    toastOverlayText.text = toastText;
+                    bool tshow = !string.IsNullOrEmpty(toastText) && Time.unscaledTime < toastUntil;
+                    if (toastOverlay.gameObject.activeSelf != tshow) toastOverlay.gameObject.SetActive(tshow);
+                }
             }
             if (engine == null) return;
 

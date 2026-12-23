@@ -1,5 +1,13 @@
 # Changelog
 
+## v41.12 — Experimental ADM object offsets, room materials, export progress, custom lyrics source
+- **ADM object drag offsets (experimental, off by default)**: the EXPERIMENTS panel has a new "ADM 对象拖动偏移" switch. When enabled, placement mode (P) lets you drag the 15 ADM object channels; the drag is stored as a per-channel offset on top of the animated keyframe trajectory (sound follows live), persisted in `settings.json`; "restore defaults" clears all offsets. When off, objects stay locked as before.
+- **Room acoustic materials**: wall / floor / ceiling can be switched between 7 presets (Plaster / Carpet / Wood / Tile / Glass / Curtain / Acoustic) in the EXPERIMENTS panel; each maps to Steam Audio absorption/scattering values. Saved and applied at scene load; the live room geometry is also updated and the simulation scene re-committed.
+- **Atmos export progress UI**: while ffmpeg/oadec is exporting ADM, a persistent bottom-center overlay shows the current stage plus elapsed time and an indeterminate progress bar.
+- **Lyrics sources (compliance)**: removed the built-in NetEase lookup and its `Referer` header entirely. Lyrics are now local same-name `.lrc` → embedded tags → optional user-supplied URL template (set in EXPERIMENTS; placeholders `{song}`, `{artist}`, `{query}`). Empty template = no network access at all.
+
+# Changelog
+
 ## v41.11 — Docs consistency fix
 - Fixed leftover wording in `README.md` and the Chinese manual that still described the whole archive as GPLv3; both now state FFmpeg/oadec are standalone GPLv3 executables aggregated with the BSD 3-Clause app.
 - No code changes.

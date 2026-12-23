@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 12;
+        public int version = 13;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -99,6 +99,18 @@ namespace SpatialTheater
         public float directivityPower = 1.0f;
         // v12: A/V sync compensation: positive value advances the video relative to the audio clock (ms).
         public float avVideoLeadMs = 0f;
+        // v13: experimental ADM object drag offsets (relative to keyframe trajectory), keyed by channel name
+        public bool admObjectOffsetDrag = false;
+        public string[] admOffsetNames = new string[0];
+        public float[] admOffsetX = new float[0];
+        public float[] admOffsetY = new float[0];
+        public float[] admOffsetZ = new float[0];
+        // v13: room acoustic material presets (wall / floor / ceiling)
+        public string roomWallMat = "Plaster";
+        public string roomFloorMat = "Carpet";
+        public string roomCeilingMat = "Plaster";
+        // v13: user-supplied lyrics source URL template (empty = local .lrc / embedded tags only)
+        public string lyricsSourceUrl = "";
     }
 
     public static class SettingsStore
@@ -245,7 +257,37 @@ namespace SpatialTheater
             if (float.IsNaN(d.directivityPower) || float.IsInfinity(d.directivityPower)) d.directivityPower = 1f;
             d.directivityWeight = Mathf.Clamp01(d.directivityWeight);
             d.directivityPower = Mathf.Clamp(d.directivityPower, 0f, 4f);
-            d.version = 11;
+            // v13 arrays
+            if (d.admOffsetNames == null) d.admOffsetNames = new string[0];
+            if (d.admOffsetX == null) d.admOffsetX = new float[0];
+            if (d.admOffsetY == null) d.admOffsetY = new float[0];
+            if (d.admOffsetZ == null) d.admOffsetZ = new float[0];
+            {
+                int na = Mathf.Min(Mathf.Min(d.admOffsetNames.Length, d.admOffsetX.Length), Mathf.Min(d.admOffsetY.Length, d.admOffsetZ.Length));
+                if (na != d.admOffsetNames.Length)
+                {
+                    var nn = new string[na]; var nx = new float[na]; var ny = new float[na]; var nz = new float[na];
+                    for (int i = 0; i < na; i++)
+                    {
+                        nn[i] = d.admOffsetNames[i]; nx[i] = d.admOffsetX[i]; ny[i] = d.admOffsetY[i]; nz[i] = d.admOffsetZ[i];
+                    }
+                    d.admOffsetNames = nn; d.admOffsetX = nx; d.admOffsetY = ny; d.admOffsetZ = nz;
+                }
+                for (int i = 0; i < na; i++)
+                {
+                    if (float.IsNaN(d.admOffsetX[i]) || float.IsInfinity(d.admOffsetX[i])) d.admOffsetX[i] = 0f;
+                    if (float.IsNaN(d.admOffsetY[i]) || float.IsInfinity(d.admOffsetY[i])) d.admOffsetY[i] = 0f;
+                    if (float.IsNaN(d.admOffsetZ[i]) || float.IsInfinity(d.admOffsetZ[i])) d.admOffsetZ[i] = 0f;
+                    d.admOffsetX[i] = Mathf.Clamp(d.admOffsetX[i], -4f, 4f);
+                    d.admOffsetY[i] = Mathf.Clamp(d.admOffsetY[i], -4f, 4f);
+                    d.admOffsetZ[i] = Mathf.Clamp(d.admOffsetZ[i], -4f, 4f);
+                }
+            }
+            if (string.IsNullOrEmpty(d.roomWallMat)) d.roomWallMat = "Plaster";
+            if (string.IsNullOrEmpty(d.roomFloorMat)) d.roomFloorMat = "Carpet";
+            if (string.IsNullOrEmpty(d.roomCeilingMat)) d.roomCeilingMat = "Plaster";
+            if (d.lyricsSourceUrl == null) d.lyricsSourceUrl = "";
+            d.version = 13;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

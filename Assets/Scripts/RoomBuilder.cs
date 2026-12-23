@@ -117,12 +117,13 @@ namespace SpatialTheater
             Cube("WallBack", root, new Vector3(0f, Height * 0.5f, BackZ - 0.05f), new Vector3(Width, Height, 0.1f), mats.wall);
 
             // Acoustic geometry for Steam Audio realtime reflections
-            AddAcoustic(root.Find("Floor"), "Carpet");
-            AddAcoustic(root.Find("Ceiling"), "Plaster");
-            AddAcoustic(root.Find("WallLeft"), "Plaster");
-            AddAcoustic(root.Find("WallRight"), "Plaster");
-            AddAcoustic(root.Find("WallFront"), "Plaster");
-            AddAcoustic(root.Find("WallBack"), "Plaster");
+            SettingsData sd = SettingsStore.Current;
+            AddAcoustic(root.Find("Floor"), sd.roomFloorMat);
+            AddAcoustic(root.Find("Ceiling"), sd.roomCeilingMat);
+            AddAcoustic(root.Find("WallLeft"), sd.roomWallMat);
+            AddAcoustic(root.Find("WallRight"), sd.roomWallMat);
+            AddAcoustic(root.Find("WallFront"), sd.roomWallMat);
+            AddAcoustic(root.Find("WallBack"), sd.roomWallMat);
 
             // Screen frame (the screen surface itself is built by ScreenSurface)
             Cube("ScreenFrame", root, new Vector3(0f, ScreenCenterY, ScreenZ + 0.06f),
@@ -151,19 +152,83 @@ namespace SpatialTheater
             return root;
         }
 
+        // ---- v41.12: room acoustic material presets (Steam Audio absorption / scattering) ----
+        public static readonly string[] MaterialNames = { "Plaster", "Carpet", "Wood", "Tile", "Glass", "Curtain", "Acoustic" };
+        static readonly string[] MaterialLabels = { "石膏墙", "地毯", "木地板", "瓷砖", "玻璃", "窗帘", "吸音板" };
+
+        public static string LabelOf(string name)
+        {
+            for (int i = 0; i < MaterialNames.Length; i++) if (MaterialNames[i] == name) return MaterialLabels[i];
+            return MaterialLabels[0];
+        }
+
+        public static string Cycle(string name)
+        {
+            for (int i = 0; i < MaterialNames.Length; i++)
+                if (MaterialNames[i] == name) return MaterialNames[(i + 1) % MaterialNames.Length];
+            return MaterialNames[0];
+        }
+
+        static SteamAudio.SteamAudioMaterial MakePreset(string name)
+        {
+            var m = ScriptableObject.CreateInstance<SteamAudio.SteamAudioMaterial>();
+            float lo = 0.05f, mid = 0.05f, hi = 0.05f, sc = 0.5f;
+            switch ((name ?? "").ToLowerInvariant())
+            {
+                case "carpet":   lo = 0.15f; mid = 0.35f; hi = 0.55f; sc = 0.25f; break;
+                case "wood":     lo = 0.15f; mid = 0.11f; hi = 0.10f; sc = 0.40f; break;
+                case "tile":     lo = 0.02f; mid = 0.02f; hi = 0.03f; sc = 0.15f; break;
+                case "glass":    lo = 0.04f; mid = 0.03f; hi = 0.02f; sc = 0.10f; break;
+                case "curtain":  lo = 0.30f; mid = 0.55f; hi = 0.65f; sc = 0.20f; break;
+                case "acoustic": lo = 0.60f; mid = 0.70f; hi = 0.75f; sc = 0.40f; break;
+                default:         lo = 0.05f; mid = 0.05f; hi = 0.05f; sc = 0.50f; break; // Plaster
+            }
+            m.lowFreqAbsorption = lo; m.midFreqAbsorption = mid; m.highFreqAbsorption = hi;
+            m.scattering = sc;
+            m.lowFreqTransmission = 0f; m.midFreqTransmission = 0f; m.highFreqTransmission = 0f;
+            return m;
+        }
+
         static void AddAcoustic(Transform t, string matName)
         {
             if (t == null) return;
             try
             {
                 var g = t.gameObject.AddComponent<SteamAudio.SteamAudioGeometry>();
-                var m = Resources.Load<SteamAudio.SteamAudioMaterial>("Materials/" + matName);
+                var m = MakePreset(matName);
                 if (m != null) g.material = m;
             }
             catch (System.Exception e)
             {
                 Debug.LogWarning("[ST][Room] acoustic geometry failed on " + t.name + ": " + e.Message);
             }
+        }
+
+        /// <summary>Update acoustic materials on the live room geometry. Steam Audio rebuilds the
+        /// simulation scene on next load; the selected materials are also persisted for startup.</summary>
+        public static void ApplyRuntimeMaterials()
+        {
+            SettingsData sd = SettingsStore.Current;
+            Transform root = null;
+            var room = GameObject.Find("Room");
+            if (room != null) root = room.transform;
+            if (root == null) return;
+            ApplyOne(root.Find("Floor"), sd.roomFloorMat);
+            ApplyOne(root.Find("Ceiling"), sd.roomCeilingMat);
+            ApplyOne(root.Find("WallLeft"), sd.roomWallMat);
+            ApplyOne(root.Find("WallRight"), sd.roomWallMat);
+            ApplyOne(root.Find("WallFront"), sd.roomWallMat);
+            ApplyOne(root.Find("WallBack"), sd.roomWallMat);
+            try { SteamAudio.SteamAudioManager.ScheduleCommitScene(); } catch { }
+            Debug.Log(string.Format("[ST][Room] materials -> wall={0} floor={1} ceiling={2}",
+                sd.roomWallMat, sd.roomFloorMat, sd.roomCeilingMat));
+        }
+
+        static void ApplyOne(Transform t, string matName)
+        {
+            if (t == null) return;
+            var g = t.GetComponent<SteamAudio.SteamAudioGeometry>();
+            if (g != null) g.material = MakePreset(matName);
         }
 
         static void PointLight(Transform parent, string name, Vector3 pos, Color color, float intensity, float range)

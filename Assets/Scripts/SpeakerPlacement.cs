@@ -40,6 +40,63 @@ namespace SpatialTheater
             return false;
         }
 
+        // ---- v41.12: experimental ADM object drag offsets (stored per channel name) ----
+        public static Vector3 GetAdmOffset(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return Vector3.zero;
+            SettingsData d = SettingsStore.Current;
+            if (d.admOffsetNames == null) return Vector3.zero;
+            for (int i = 0; i < d.admOffsetNames.Length; i++)
+            {
+                if (d.admOffsetNames[i] != name) continue;
+                if (i >= d.admOffsetX.Length || i >= d.admOffsetY.Length || i >= d.admOffsetZ.Length) return Vector3.zero;
+                return new Vector3(d.admOffsetX[i], d.admOffsetY[i], d.admOffsetZ[i]);
+            }
+            return Vector3.zero;
+        }
+
+        public static void SaveAdmOffset(string name, Vector3 off)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            SettingsData d = SettingsStore.Current;
+            if (d.admOffsetNames == null) d.admOffsetNames = new string[0];
+            if (d.admOffsetX == null) d.admOffsetX = new float[0];
+            if (d.admOffsetY == null) d.admOffsetY = new float[0];
+            if (d.admOffsetZ == null) d.admOffsetZ = new float[0];
+            int idx = -1;
+            for (int i = 0; i < d.admOffsetNames.Length; i++)
+                if (d.admOffsetNames[i] == name) { idx = i; break; }
+            if (idx < 0)
+            {
+                int n = d.admOffsetNames.Length;
+                var nn = new string[n + 1]; var nx = new float[n + 1]; var ny = new float[n + 1]; var nz = new float[n + 1];
+                for (int i = 0; i < n; i++)
+                {
+                    nn[i] = d.admOffsetNames[i];
+                    nx[i] = i < d.admOffsetX.Length ? d.admOffsetX[i] : 0f;
+                    ny[i] = i < d.admOffsetY.Length ? d.admOffsetY[i] : 0f;
+                    nz[i] = i < d.admOffsetZ.Length ? d.admOffsetZ[i] : 0f;
+                }
+                idx = n;
+                nn[idx] = name;
+                d.admOffsetNames = nn; d.admOffsetX = nx; d.admOffsetY = ny; d.admOffsetZ = nz;
+            }
+            EnsureLen(ref d.admOffsetX, d.admOffsetNames.Length);
+            EnsureLen(ref d.admOffsetY, d.admOffsetNames.Length);
+            EnsureLen(ref d.admOffsetZ, d.admOffsetNames.Length);
+            d.admOffsetX[idx] = off.x; d.admOffsetY[idx] = off.y; d.admOffsetZ[idx] = off.z;
+            SettingsStore.MarkDirty();
+        }
+
+        public static void ClearAdmOffsets()
+        {
+            SettingsData d = SettingsStore.Current;
+            d.admOffsetNames = new string[0];
+            d.admOffsetX = new float[0];
+            d.admOffsetY = new float[0];
+            d.admOffsetZ = new float[0];
+        }
+
         /// <summary>Save yaw for a channel (creates the name slot if needed via Save).</summary>
         public static void SaveRot(string name, float yawDeg)
         {
@@ -125,6 +182,7 @@ namespace SpatialTheater
             d.channelPosY = new float[0];
             d.channelPosZ = new float[0];
             d.channelRotY = new float[0];
+            ClearAdmOffsets();
             if (n > 0) SettingsStore.MarkDirty();
             ResetVisualRotations();
             AudioEngine engD = AudioEngine.Instance;
@@ -216,6 +274,9 @@ namespace SpatialTheater
         Vector3 dragOffset;
         Plane dragPlane;
         Vector3 dragStartBase;
+        Vector3 dragStartWorld;
+        Vector3 dragStartOffset;
+        bool dragIsObject;
         bool hidWasOff;
         string placeHintDefault = "";
         int lastObjHover = -1;
@@ -456,7 +517,8 @@ namespace SpatialTheater
                         // v41.8b: the nearest box wins the pick. If it is a locked ADM object,
                         // block the drag instead of falling through to a BED speaker behind it
                         // (otherwise clicking an object box still drags an overlapping BED box).
-                        if (engine.voices[h.voiceIndex].isObject) hitObjIndex = h.voiceIndex;
+                        if (engine.voices[h.voiceIndex].isObject && !SettingsStore.Current.admObjectOffsetDrag)
+                            hitObjIndex = h.voiceIndex;
                         else { hitObjIndex = -1; hitIndex = h.voiceIndex; }
                     }
                 }
@@ -465,7 +527,7 @@ namespace SpatialTheater
             if (gizmoHoverAxis != hitGizmo) { gizmoHoverAxis = hitGizmo; }
 
             // v41.8: hovering / clicking a locked ADM object channel explains why it cannot move
-            if (hitIndex < 0 && hitObjIndex >= 0)
+            if (hitIndex < 0 && hitObjIndex >= 0 && !SettingsStore.Current.admObjectOffsetDrag)
             {
                 if (lastObjHover != hitObjIndex)
                 {
@@ -773,6 +835,9 @@ namespace SpatialTheater
             AudioEngine.Voice v = engine.voices[idx];
             dragStartBase = v.info.position;
             Vector3 world = v.go != null ? v.go.transform.position : EnginePos(v);
+            dragStartWorld = world;
+            dragIsObject = v.isObject;
+            dragStartOffset = v.isObject ? v.admOffset : Vector3.zero;
             dragPlane = new Plane(-cam.transform.forward, world);
             dragOffset = hitPoint - world;
             ApplyHighlight(hoverIndex);
@@ -796,6 +861,18 @@ namespace SpatialTheater
             target.z = Mathf.Clamp(target.z, RoomBuilder.BackZ + 0.5f, RoomBuilder.FrontZ - 0.2f);
 
             AudioEngine.Voice v = engine.voices[draggingIndex];
+            if (dragIsObject)
+            {
+                // v41.12: experimental manual offset relative to the ADM keyframe trajectory
+                Vector3 delta = target - dragStartWorld;
+                float admRs = Mathf.Max(0.01f, engine.rangeScale);
+                v.admOffset = dragStartOffset + delta / admRs;
+                v.admOffset.x = Mathf.Clamp(v.admOffset.x, -4f, 4f);
+                v.admOffset.y = Mathf.Clamp(v.admOffset.y, -4f, 4f);
+                v.admOffset.z = Mathf.Clamp(v.admOffset.z, -4f, 4f);
+                if (engine.hasObjectVoices) engine.UpdateObjectPositions(engine.CurrentTime);
+                return;
+            }
             Vector3 basePos;
             if (v.info.isLfe) basePos = target;
             else
@@ -817,11 +894,21 @@ namespace SpatialTheater
             AudioEngine.Voice v = engine.voices[idx];
             if (commit)
             {
-                SpeakerPlacement.Save(v.info.name, v.info.position);
-                engine.MoveSpeaker(idx, v.info.position, true);
-                SettingsStore.MarkDirty();
-                Debug.Log(string.Format("[ST][Place] released {0}: base=({1:F2},{2:F2},{3:F3}) saved=1",
-                    v.info.name, v.info.position.x, v.info.position.y, v.info.position.z));
+                if (v.isObject)
+                {
+                    SpeakerPlacement.SaveAdmOffset(v.info.name, v.admOffset);
+                    SettingsStore.Save(true);
+                    Debug.Log(string.Format("[ST][Place] released ADM object {0}: offset=({1:F2},{2:F2},{3:F2}) saved=1",
+                        v.info.name, v.admOffset.x, v.admOffset.y, v.admOffset.z));
+                }
+                else
+                {
+                    SpeakerPlacement.Save(v.info.name, v.info.position);
+                    engine.MoveSpeaker(idx, v.info.position, true);
+                    SettingsStore.MarkDirty();
+                    Debug.Log(string.Format("[ST][Place] released {0}: base=({1:F2},{2:F2},{3:F3}) saved=1",
+                        v.info.name, v.info.position.x, v.info.position.y, v.info.position.z));
+                }
             }
             ApplyHighlight(hoverIndex);
         }

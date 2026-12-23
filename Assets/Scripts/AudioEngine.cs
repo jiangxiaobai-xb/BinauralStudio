@@ -42,6 +42,7 @@ namespace SpatialTheater
             public int appliedDelaySamples = 0;
             public Vector3 scaledPos;         // world position from layout * rangeScale
             public AdmTrack adm;              // v40.8: ADM object track (null = fixed speaker / bed)
+            public Vector3 admOffset;         // v41.12: experimental manual offset added on top of the ADM keyframe position
             public bool isObject;             // true = position animated from ADM keyframes
         }
 
@@ -208,7 +209,11 @@ namespace SpatialTheater
                 Voice v = voices[i];
                 v.adm = tr;
                 v.isObject = tr.isObject;
-                if (v.isObject) hasObjectVoices = true;
+                if (v.isObject)
+                {
+                    hasObjectVoices = true;
+                    v.admOffset = SpeakerPlacement.GetAdmOffset(v.info.name);
+                }
             }
             UpdateObjectPositions(CurrentTime);
             Debug.Log(string.Format("[ST][ADM] attached tracks={0} objects={1} keyframes={2} hasObjectVoices={3}",
@@ -226,7 +231,7 @@ namespace SpatialTheater
             {
                 Voice v = voices[i];
                 if (!v.isObject || v.adm == null) continue;
-                Vector3 basePos = v.adm.Evaluate(t);
+                Vector3 basePos = v.adm.Evaluate(t) + v.admOffset;
                 if (doLog && (v.index == 10 || v.index == 11 || v.index == 17 || v.index == 18))
                     sb.Append(v.info.name).Append("(").Append(basePos.x.ToString("F2")).Append(",")
                       .Append(basePos.y.ToString("F2")).Append(",").Append(basePos.z.ToString("F2")).Append(") ");
@@ -820,7 +825,13 @@ namespace SpatialTheater
                 Voice v = voices[i];
                 // v41.7c: ADM object voices are animated from their keyframes, not fixed layout
                 // positions — leave them alone (otherwise reset teleports them to a default spot).
-                if (v.isObject) { skippedObjects++; continue; }
+                if (v.isObject)
+                {
+                    if (v.admOffset.sqrMagnitude > 0.0001f) changed++;
+                    v.admOffset = Vector3.zero;
+                    skippedObjects++;
+                    continue;
+                }
                 // v41.7d: ADM bed channels have metadata names (e.g. "Atmos_Bed_1·RoomCentricLeft"),
                 // not layout names — ChannelLayout.PositionOf would put them all at the fallback spot.
                 Vector3 def = v.adm != null ? v.adm.StaticPosition : ChannelLayout.PositionOf(v.info.name);
