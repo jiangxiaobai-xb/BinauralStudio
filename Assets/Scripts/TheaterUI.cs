@@ -572,7 +572,7 @@ namespace SpatialTheater
             if (mixerCanvas == null) return;
             // main mixer visual body is 1000x660 (canvas root is 940 tall to host key overlay)
             mixerCanvas.transform.SetPositionAndRotation(
-                consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -330f * 0.0016f, 0f), consoleRot);
+                consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -470f * 0.0016f, 0f), consoleRot);
             Canvas[] subs = { expCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas };
             for (int i = 0; i < subs.Length; i++)
             {
@@ -2044,7 +2044,7 @@ namespace SpatialTheater
         void SetPanelPose(Vector3 pos, Quaternion rot)
         {
             // pos is the mixer visual centre (kept compatible with saved panelPos)
-            consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 330f * 0.0016f, 0f);
+            consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 470f * 0.0016f, 0f);
             consoleRot = rot;
             ApplyConsoleLayout();
         }
@@ -2073,7 +2073,7 @@ namespace SpatialTheater
                 float yaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
                 Vector3 pos = cam.transform.position + fwd * 1.75f + Vector3.down * 0.50f;
                 Quaternion rot = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(12f, 0f, 0f);
-                consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 330f * 0.0016f, 0f);
+                consoleAnchor = pos + rot * new Vector3(-500f * 0.0016f, 470f * 0.0016f, 0f);
                 consoleRot = rot;
                 ApplyConsoleLayout();
                 Debug.Log(string.Format("[ST][UI] panel summon pos=({0:F2},{1:F2},{2:F2}) yaw={3:F1} dist=1.75 lvl=-0.50",
@@ -2136,7 +2136,7 @@ namespace SpatialTheater
 
         void PersistPanelPos(string tag)
         {
-            Vector3 p = consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -330f * 0.0016f, 0f);
+            Vector3 p = consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -470f * 0.0016f, 0f);
             SettingsData st = SettingsStore.Current;
             st.panelPosX = p.x; st.panelPosY = p.y; st.panelPosZ = p.z;
             SettingsStore.MarkDirty();
