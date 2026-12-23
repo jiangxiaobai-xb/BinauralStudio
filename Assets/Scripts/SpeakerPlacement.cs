@@ -473,10 +473,11 @@ namespace SpatialTheater
                     if (ui != null) ui.ShowPlacementHint("ADM 对象声道由全景声元数据驱动，不可拖动");
                     Debug.Log("[ST][Place] locked ADM object: " + engine.voices[hitObjIndex].info.name);
                 }
+                if (ui != null) ui.ShowToast("ADM 对象声道由全景声元数据驱动，不可拖动", 0.35f);
                 if (Input.GetMouseButtonDown(0) && !overUi && Time.unscaledTime - lastObjHintTime > 0.5f)
                 {
                     lastObjHintTime = Time.unscaledTime;
-                    if (ui != null) ui.ShowToast("ADM 对象声道由全景声元数据驱动，不能手动拖动", 3f);
+                    if (ui != null) ui.ShowToast("ADM 对象声道由全景声元数据驱动，不可拖动", 2.5f);
                     Debug.Log("[ST][Place] blocked drag (ADM object): " + engine.voices[hitObjIndex].info.name);
                 }
             }

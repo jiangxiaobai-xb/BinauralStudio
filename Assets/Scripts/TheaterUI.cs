@@ -158,6 +158,8 @@ namespace SpatialTheater
         float allChArmTime = -10f;
         string toastText = "";
         float toastUntil = 0f;
+        Canvas toastOverlay;
+        Text toastOverlayText;
 
         // ---- browser state
         bool browserOpen = false;
@@ -195,6 +197,7 @@ namespace SpatialTheater
             engine = eng;
             controller = ctl;
             BuildMixer();
+            BuildToastOverlay();
             BuildKeyOverlay();
             BuildBrowser();
             BuildCrossoverPanel();
@@ -235,6 +238,49 @@ namespace SpatialTheater
             fill.anchorMax = new Vector2(Mathf.Clamp01(t), 1f);
             fill.offsetMin = Vector2.zero;
             fill.offsetMax = Vector2.zero;
+        }
+
+        void BuildToastOverlay()
+        {
+            // v41.8c: prominent screen-space toast (panel footer/status can be off-screen or easy to miss)
+            var go = new GameObject("ToastOverlay", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var cv = go.GetComponent<Canvas>();
+            cv.renderMode = RenderMode.ScreenSpaceOverlay;
+            cv.sortingOrder = 2000;
+            var sc = go.GetComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920f, 1080f);
+            sc.matchWidthOrHeight = 0.5f;
+            var bgGo = new GameObject("Bg", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(go.transform, false);
+            var brt = (RectTransform)bgGo.transform;
+            brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 0.20f);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.sizeDelta = new Vector2(1000f, 76f);
+            var img = bgGo.GetComponent<Image>();
+            img.sprite = UiKit.Capsule(76);
+            img.type = Image.Type.Sliced;
+            img.color = new Color(0.04f, 0.05f, 0.08f, 0.88f);
+            img.raycastTarget = false;
+            var tgo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            tgo.transform.SetParent(bgGo.transform, false);
+            var trt = (RectTransform)tgo.transform;
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(20f, 4f);
+            trt.offsetMax = new Vector2(-20f, -4f);
+            var t = tgo.AddComponent<Text>();
+            t.font = UiKit.Font;
+            t.fontSize = 27;
+            t.fontStyle = FontStyle.Bold;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.color = new Color(1f, 0.86f, 0.45f, 1f);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            toastOverlay = cv;
+            toastOverlayText = t;
+            go.SetActive(false);
         }
 
         void BuildMixer()
@@ -1425,7 +1471,9 @@ namespace SpatialTheater
         public void ShowToast(string msg, float seconds = 5f)
         {
             toastText = msg ?? "";
-            toastUntil = Time.unscaledTime + Mathf.Max(0.5f, seconds);
+            toastUntil = Time.unscaledTime + Mathf.Max(0.2f, seconds);
+            if (toastOverlayText != null) toastOverlayText.text = toastText;
+            if (toastOverlay != null && !toastOverlay.gameObject.activeSelf) toastOverlay.gameObject.SetActive(true);
         }
 
         void OnSeekPreview(float t)
@@ -2348,6 +2396,11 @@ namespace SpatialTheater
 
         void Update()
         {
+            if (toastOverlay != null)
+            {
+                bool tshow = !string.IsNullOrEmpty(toastText) && Time.unscaledTime < toastUntil;
+                if (toastOverlay.gameObject.activeSelf != tshow) toastOverlay.gameObject.SetActive(tshow);
+            }
             if (engine == null) return;
 
             if (netReady) PollNetResult();
@@ -2469,16 +2522,14 @@ namespace SpatialTheater
                 ? (controller.currentInfo.path ?? "dv5") : null;
             if (dvKey != lastDvKey) { lastDvKey = dvKey; dvNoticeUntil = dvKey != null ? Time.unscaledTime + 8f : 0f; }
             bool dvShow = dvKey != null && Time.unscaledTime < dvNoticeUntil && controller != null && !controller.busy && string.IsNullOrEmpty(controller.errorText);
-            bool toastShow = !string.IsNullOrEmpty(toastText) && Time.unscaledTime < toastUntil;
-            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText))) || dvShow || toastShow;
+            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText))) || dvShow;
             statusBig.gameObject.SetActive(bigOn);
             if (bigOn)
             {
                 if (controller != null && !string.IsNullOrEmpty(controller.errorText)) statusBig.text = controller.errorText;
                 else if (controller != null && controller.busy) statusBig.text = controller.statusLine;
-                else if (toastShow) statusBig.text = toastText;
                 else statusBig.text = "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本";
-                statusBig.fontSize = controller != null && controller.busy ? 28 : (dvShow || toastShow ? 22 : 28);
+                statusBig.fontSize = controller != null && controller.busy ? 28 : (dvShow ? 22 : 28);
             }
 
             modeText.text = (ModeSwitcher.IsVR ? "模式: VR" : "模式: 桌面");
