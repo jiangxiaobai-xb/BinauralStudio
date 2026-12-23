@@ -931,6 +931,7 @@ namespace SpatialTheater
                     RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
                 }
                 SpeakerPlacement.ApplyRotations(engine);
+                engine.ApplySourceDirectivity();
                 engine.fileName = Path.GetFileName(path);
                 engine.ApplyAllVolumes();
                 ui.RebuildRows();
@@ -1037,6 +1038,19 @@ namespace SpatialTheater
             bool rotOk = SpeakerPlacement.TryGetRot(v.info.name, out savedYaw);
             Debug.Log(string.Format("[ST][Place][Test] yaw saved={0} ok={1} restored={2:F1}",
                 savedYaw, rotOk, SettingsStore.Current.channelRotY.Length > 0 ? SettingsStore.Current.channelRotY[0] : -999f));
+            // v40.3 directivity smoke test
+            SettingsStore.Current.sourceDirectivity = true;
+            SettingsStore.Current.directivityWeight = 0.6f;
+            SettingsStore.Current.directivityPower = 1.5f;
+            engine.ApplySourceDirectivity();
+            var sa0 = engine.voices[0].sa;
+            Debug.Log(string.Format("[ST][Dir][Test] on={0} saDirectivity={1} weight={2:F2} power={3:F1} fwd={4}",
+                SettingsStore.Current.sourceDirectivity, sa0 != null ? sa0.directivity.ToString() : "null",
+                sa0 != null ? sa0.dipoleWeight : -1f, sa0 != null ? sa0.dipolePower : -1f,
+                engine.voices[0].go != null ? engine.voices[0].go.transform.forward.ToString("F2") : "n/a"));
+            SettingsStore.Current.sourceDirectivity = false;
+            engine.ApplySourceDirectivity();
+
             placer.ToggleGizmo();
             Debug.Log("[ST][Place][Test] gizmoOff=" + (!placer.gizmoOn));
             yield return new WaitForSeconds(0.3f);

@@ -127,6 +127,8 @@ namespace SpatialTheater
             d.channelRotY = new float[0];
             if (n > 0) SettingsStore.MarkDirty();
             ResetVisualRotations();
+            AudioEngine engD = AudioEngine.Instance;
+            if (engD != null) engD.ApplySourceDirectivity();
             AudioEngine eng = AudioEngine.Instance;
             if (eng != null) eng.ResetSpeakerPositions();
             PlacementController plc = Object.FindObjectOfType<PlacementController>();
@@ -695,6 +697,7 @@ namespace SpatialTheater
                 yaw = Mathf.Clamp(Mathf.DeltaAngle(0f, yaw), -180f, 180f);
                 var vis = v.go != null ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
                 if (vis != null) vis.yawOffset = yaw;
+                engine.ApplySourceDirectivity();
             }
             if (gizmoRoot != null && v.go != null) gizmoRoot.transform.position = v.go.transform.position;
             UpdateGizmoHint(gizmoDragVoice);
@@ -723,6 +726,7 @@ namespace SpatialTheater
                 float yaw = vis != null ? vis.yawOffset : 0f;
                 SpeakerPlacement.SaveRot(v.info.name, yaw);
                 SettingsStore.Save(true);
+                engine.ApplySourceDirectivity();
                 Debug.Log(string.Format("[ST][Place] gizmo rotated {0}: yaw={1:F1} saved=1", v.info.name, yaw));
             }
             UpdateGizmoHint(idx);

@@ -46,6 +46,12 @@ namespace SpatialTheater
         public TheaterBootstrap controller;
         public PlacementController placer;
 
+        // ---- v40.3 experimental panel (behind camera): source directivity
+        Canvas expCanvas;
+        UiToggle dirToggle;
+        UiSlider dirWeightBar, dirPowerBar;
+        Text dirWeightVal, dirPowerVal;
+
         // ---- v40.2 key binding UI
         RectTransform keyOverlay;
         Text keyStatusText;
@@ -188,6 +194,7 @@ namespace SpatialTheater
             BuildTransportPanel();
             BuildQueuePanel();
             BuildPresetPanel();
+            BuildExpPanel();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
             RefreshAll();
@@ -523,6 +530,80 @@ namespace SpatialTheater
             }
         }
 
+        void BuildExpPanel()
+        {
+            const float W = 560f, H = 216f;
+            Camera cam = MainCam;
+            Vector3 pos; Quaternion rot;
+            if (cam != null)
+            {
+                Vector3 fwd = cam.transform.forward; fwd.y = 0f;
+                if (fwd.sqrMagnitude < 0.0001f) fwd = cam.transform.forward;
+                else fwd.Normalize();
+                Vector3 back = -fwd;
+                pos = cam.transform.position + back * 1.55f + Vector3.down * 0.05f;
+                float yawB = Mathf.Atan2(back.x, back.z) * Mathf.Rad2Deg;
+                rot = Quaternion.Euler(0f, yawB, 0f) * Quaternion.Euler(12f, 0f, 0f);
+            }
+            else { pos = new Vector3(0f, 1.3f, -1.55f); rot = Quaternion.Euler(12f, 180f, 0f); }
+            expCanvas = UiKit.WorldCanvas("ExpCanvas", pos, rot, 0.0013f, W, H, transform);
+            var root = (RectTransform)expCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            AddDragHandle(root, expCanvas, W - 30f, 30f);
+            UiKit.Label(root, "Title", "实验玩法  EXPERIMENTS", 12, 16, 6, 300, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+
+            UiKit.Label(root, "DirLabel", "声源方向  DIRECTIVITY", 14, 16, 42, 230, 34, UiKit.TextMain, TextAnchor.MiddleLeft);
+            dirToggle = UiKit.Toggle(root, "DirToggle", 244, 46, SettingsStore.Current.sourceDirectivity, OnDirToggle);
+
+            UiKit.Label(root, "DirWeightLabel", "指向性强度  WEIGHT", 13, 16, 86, 210, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            dirWeightBar = UiKit.Slider(root, "DirWeightBar", 226, 86, 244, 30, 0f, 1f, OnDirWeight);
+            dirWeightVal = UiKit.Label(root, "DirWeightVal", "0.50", 13, 474, 86, 70, 30, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            UiKit.Label(root, "DirPowerLabel", "指向性锐度  POWER", 13, 16, 124, 210, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            dirPowerBar = UiKit.Slider(root, "DirPowerBar", 226, 124, 244, 30, 0f, 4f, OnDirPower);
+            dirPowerVal = UiKit.Label(root, "DirPowerVal", "1.0", 13, 474, 124, 70, 30, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            UiKit.Label(root, "DirInfo", "开启后：摆位模式 R 旋转手柄转动音箱，声场按朝向衰减（背对听者变小声）", 11, 16, 166, W - 32, 40, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            RefreshDirUI();
+        }
+
+        void OnDirToggle(bool v)
+        {
+            SettingsStore.Current.sourceDirectivity = v;
+            SettingsStore.MarkDirty();
+            if (engine != null) engine.ApplySourceDirectivity();
+            Debug.Log("[ST][Dir] directivity=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnDirWeight(float v)
+        {
+            SettingsStore.Current.directivityWeight = Mathf.Clamp01(v);
+            SettingsStore.MarkDirty();
+            if (engine != null) engine.ApplySourceDirectivity();
+            RefreshDirUI();
+            Debug.Log("[ST][Dir] weight=" + SettingsStore.Current.directivityWeight.ToString("0.00"));
+        }
+
+        void OnDirPower(float v)
+        {
+            SettingsStore.Current.directivityPower = Mathf.Clamp(v, 0f, 4f);
+            SettingsStore.MarkDirty();
+            if (engine != null) engine.ApplySourceDirectivity();
+            RefreshDirUI();
+            Debug.Log("[ST][Dir] power=" + SettingsStore.Current.directivityPower.ToString("0.0"));
+        }
+
+        void RefreshDirUI()
+        {
+            SettingsData d = SettingsStore.Current;
+            if (dirToggle != null) dirToggle.SetOn(d.sourceDirectivity, false);
+            if (dirWeightBar != null) dirWeightBar.SetValue(d.directivityWeight);
+            if (dirPowerBar != null) dirPowerBar.SetValue(d.directivityPower);
+            if (dirWeightVal != null) dirWeightVal.text = d.directivityWeight.ToString("0.00");
+            if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
+        }
+
         void OnPresetClicked()
         {
             if (presetCanvas == null) return;
@@ -733,7 +814,7 @@ namespace SpatialTheater
                     KeyBindings.NameOf("prevCh"), KeyBindings.NameOf("nextCh"),
                     KeyBindings.NameOf("chDown"), KeyBindings.NameOf("chUp"), KeyBindings.NameOf("masterMute"));
             if (hintText2 != null)
-                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · ESC 鼠标",
+                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · 身后有实验玩法面板",
                     KeyBindings.NameOf("hide"), KeyBindings.NameOf("place"), KeyBindings.NameOf("gizmo"),
                     KeyBindings.NameOf("rangeDown"), KeyBindings.NameOf("rangeUp"),
                     KeyBindings.NameOf("eqDown"), KeyBindings.NameOf("eqUp"),
@@ -760,6 +841,7 @@ namespace SpatialTheater
             if (transportCanvas != null) transportCanvas.gameObject.SetActive(!panelsHidden);
             if (panelsHidden && queueCanvas != null) queueCanvas.gameObject.SetActive(false);
             if (panelsHidden && presetCanvas != null) presetCanvas.gameObject.SetActive(false);
+            if (expCanvas != null) expCanvas.gameObject.SetActive(!panelsHidden);
             if (panelsHidden && keyOverlay != null) { keyOverlay.gameObject.SetActive(false); captureAction = null; }
             Debug.Log("[ST][UI] panels hidden=" + panelsHidden);
         }

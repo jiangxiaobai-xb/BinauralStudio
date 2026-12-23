@@ -660,6 +660,38 @@ namespace SpatialTheater
             RecomputeDelays(log);
         }
 
+        /// <summary>v40.3 (实验玩法): make each speaker's forward (look-at listener + placement yaw)
+        /// drive Steam Audio directivity so rotating a speaker changes its off-axis loudness.</summary>
+        public void ApplySourceDirectivity()
+        {
+            SettingsData sd = SettingsStore.Current;
+            bool on = sd.sourceDirectivity;
+            float w = Mathf.Clamp01(sd.directivityWeight);
+            float p = Mathf.Clamp(sd.directivityPower, 0f, 4f);
+            for (int i = 0; i < voices.Count; i++)
+            {
+                Voice v = voices[i];
+                if (v.go == null) continue;
+                SpeakerVisual vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
+                float yawOff = vis != null ? vis.yawOffset : 0f;
+                Vector3 toL = new Vector3(0f, RoomBuilder.ListenerHeight, 0f) - v.go.transform.position;
+                toL.y = 0f;
+                if (toL.sqrMagnitude > 0.001f)
+                    v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                if (v.sa != null)
+                {
+                    bool use = on && !v.info.isLfe;
+                    v.sa.directivity = use;
+                    v.sa.directivityInput = SteamAudio.DirectivityInput.SimulationDefined;
+                    if (use)
+                    {
+                        v.sa.dipoleWeight = w;
+                        v.sa.dipolePower = p;
+                    }
+                }
+            }
+        }
+
         /// <summary>Move one speaker (v39 placement mode): sets base layout position, then refreshes
         /// Steam Audio world position (distance attenuation / HRTF / reflections) + auto delay.</summary>
         public void MoveSpeaker(int index, Vector3 basePos, bool log)
@@ -673,6 +705,7 @@ namespace SpatialTheater
                     "[ST][Place] engine move ch{0} {1} base=({2:F2},{3:F2},{4:F2}) world=({5:F2},{6:F2},{7:F2}) autoDelay={8:F2}ms trim={9:F1}ms range={10:0.00}x",
                     index, v.info.name, basePos.x, basePos.y, basePos.z,
                     v.scaledPos.x, v.scaledPos.y, v.scaledPos.z, v.autoDelayMs, v.userDelayMs, rangeScale));
+            ApplySourceDirectivity();
         }
 
         /// <summary>Restore every speaker to its ChannelLayout default position (scene switch).</summary>

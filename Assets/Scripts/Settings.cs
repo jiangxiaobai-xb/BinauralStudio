@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 10;
+        public int version = 11;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -93,6 +93,10 @@ namespace SpatialTheater
         public float[] channelPosZ = new float[0];
         // v40.2: per-speaker visual yaw (degrees), parallel to channelPosNames.
         public float[] channelRotY = new float[0];
+        // v11 (实验玩法): source directivity -- speaker yaw orientation affects audio
+        public bool sourceDirectivity = false;
+        public float directivityWeight = 0.5f;
+        public float directivityPower = 1.0f;
     }
 
     public static class SettingsStore
@@ -235,7 +239,11 @@ namespace SpatialTheater
                 }
                 d.channelRotY = nr;
             }
-            d.version = 10;
+            if (float.IsNaN(d.directivityWeight) || float.IsInfinity(d.directivityWeight)) d.directivityWeight = 0.5f;
+            if (float.IsNaN(d.directivityPower) || float.IsInfinity(d.directivityPower)) d.directivityPower = 1f;
+            d.directivityWeight = Mathf.Clamp01(d.directivityWeight);
+            d.directivityPower = Mathf.Clamp(d.directivityPower, 0f, 4f);
+            d.version = 11;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
