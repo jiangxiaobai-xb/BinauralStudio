@@ -18,6 +18,7 @@ namespace SpatialTheater
         public string language;
         public string title;
         public bool atmos;          // v40.9: profile says "Dolby ... Atmos" (E-AC-3 JOC / TrueHD)
+        public bool dtsx;           // v41.16: profile says "DTS:X" (DTS-HD MA + DTS:X)
 
         public string ShortTag
         {
@@ -46,6 +47,7 @@ namespace SpatialTheater
         public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
         public int ambiOrder;      // 1..3
         public bool atmos;         // v40.9: selected audio stream carries Atmos objects
+        public bool dtsx;          // v41.16: selected audio stream carries DTS:X spatial audio
         public bool dolbyVision;   // v41.2: video stream carries Dolby Vision metadata
         public int dvProfile;      // Dolby Vision profile (5 = no HDR10/SDR fallback -> colours wrong in VLC)
         public AdmProgram adm;     // v40.8: ADM BWF object metadata (null for normal files)
@@ -191,6 +193,9 @@ namespace SpatialTheater
                     language = ps.tags != null ? ps.tags.language : null,
                     title = ps.tags != null ? ps.tags.title : null,
                     atmos = !string.IsNullOrEmpty(ps.profile) && ps.profile.IndexOf("Atmos", StringComparison.OrdinalIgnoreCase) >= 0,
+                    dtsx = !string.IsNullOrEmpty(ps.profile) &&
+                           (ps.profile.IndexOf("DTS:X", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            ps.profile.IndexOf("DTS-X", StringComparison.OrdinalIgnoreCase) >= 0),
                 };
                 int asr;
                 if (int.TryParse(ps.sample_rate, out asr)) a.sampleRate = asr;
@@ -208,6 +213,7 @@ namespace SpatialTheater
                 if (score > bestScore) { bestScore = score; bestIdx = i; }
             }
             info.audioStreamIndex = bestIdx;
+            info.dtsx = info.audioStreams[bestIdx].dtsx;
 
             ProbeStream s = audioStreams[bestIdx];
             info.codec = s.codec_name;

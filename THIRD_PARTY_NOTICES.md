@@ -3,7 +3,7 @@
 SpatialTheater's own source code is licensed under the BSD 3-Clause License (see `LICENSE`).
 The prebuilt Windows package (`SpatialTheater_v*_win64.zip`) additionally bundles
 third-party components, which remain under their own licenses. The prebuilt package
-includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater) and
+includes this notice, `LICENSE`, `LICENSES/` (GPLv3, LGPL-2.1, Apache-2.0, MIT-UltraWater) and
 `GPL_SOURCE_OFFER.md`:
 
 ## FFmpeg (ffmpeg.exe / ffprobe.exe)
@@ -34,6 +34,24 @@ includes this notice, `LICENSE`, `LICENSES/` (GPLv3, Apache-2.0, MIT-UltraWater)
   process; it is **not linked into** SpatialTheater's own code. SpatialTheater itself remains
   under the BSD 3-Clause License. oadec's GPLv3 obligations are fulfilled by `LICENSES/GPLv3.txt`,
   the corresponding source archive in the same release, and `GPL_SOURCE_OFFER.md`.
+
+## harletty (harletty.exe)
+
+- **What**: harletty-bridge CLI v0.10.0 Windows x64 (`Assets/StreamingAssets/ffmpeg/harletty.exe`),
+  an external tool that decodes DTS / DTS-HD MA / DTS:X streams to DAMF (`.atmos` +
+  `.atmos.audio` + `.atmos.metadata`). SpatialTheater then converts DAMF to ADM BWF internally.
+- **License**: GNU General Public License v3 or later (GPL-3.0-or-later) for the binary as a
+  whole. Parts derived from truehdd (`damf`, `truehd`, `truehdd-macros`) remain Apache-2.0;
+  the statically linked `dca` crate is LGPL-2.1-or-later (a Rust translation of FFmpeg's DCA
+  decoder). See `LICENSES/harletty-LICENSES.txt`, `LICENSES/NOTICE.dca`,
+  `LICENSES/LGPL-2.1.txt` and `LICENSES/Apache-2.0.txt`.
+- **Provenance**: official GitHub release asset
+  `harletty-cli-v0.10.0-windows-x86_64.zip` (tag `v0.10.0`,
+  <https://github.com/harletty/harletty-bridge>).
+- **Source offer**: corresponding source archive `harletty-bridge-v0.10.0-source.tar.gz`
+  is published in the same GitHub Release; see `GPL_SOURCE_OFFER.md`.
+- Invoked as a separate process for DTS:X files; not linked into SpatialTheater's own code.
+  SpatialTheater itself remains under the BSD 3-Clause License.
 
 ## Steam Audio Unity plugin
 

@@ -879,6 +879,7 @@ namespace SpatialTheater
                 audioTrack = sel;
                 info.audioStreamIndex = sel;
                 info.atmos = info.audioStreams[sel].atmos;
+                info.dtsx = info.audioStreams[sel].dtsx;
                 var sbT = new System.Text.StringBuilder();
                 for (int i = 0; i < info.audioStreams.Count; i++)
                 {
@@ -892,23 +893,29 @@ namespace SpatialTheater
             }
 
             // ---- v40.9: Atmos stream -> auto export ADM BWF via oadec, then play as ADM objects
+            // ---- v41.16: DTS:X stream -> harletty DAMF -> ADM BWF, same object pipeline
             MediaInfo decodeInfo = info;
-            if (info.atmos && !info.ambisonic)
+            if ((info.atmos || info.dtsx) && !info.ambisonic)
             {
-                if (!AdmExport.Available)
+                bool useDtsx = info.dtsx;
+                if (!(useDtsx ? DtsxExport.Available : AdmExport.Available))
                 {
-                    Debug.LogWarning("[ST][ADM] Atmos detected but oadec.exe/ffmpeg.exe missing -> fall back to normal decode");
+                    Debug.LogWarning(string.Format("[ST][ADM] {0} detected but {1}/ffmpeg.exe missing -> fall back to normal decode",
+                        useDtsx ? "DTS:X" : "Atmos", useDtsx ? "harletty.exe" : "oadec.exe"));
                 }
                 else
                 {
-                    Debug.Log(string.Format("[ST][ADM] Atmos stream detected ({0}); exporting ADM via oadec…", info.codec));
+                    Debug.Log(string.Format("[ST][ADM] {0} stream detected ({1}); exporting ADM via {2}…",
+                        useDtsx ? "DTS:X" : "Atmos", info.codec, useDtsx ? "harletty" : "oadec"));
                     string admErr = null;
                     string admWav = null;
                     admExporting = true;
                     admExportStart = Time.unscaledTime;
                     Task admTask = Task.Run(delegate
                     {
-                        admWav = AdmExport.Prepare(info, info.audioStreamIndex, delegate (string s) { statusLine = s; }, delegate { return cancelDecode; }, out admErr);
+                        admWav = useDtsx
+                            ? DtsxExport.Prepare(info, info.audioStreamIndex, delegate (string s) { statusLine = s; }, delegate { return cancelDecode; }, out admErr)
+                            : AdmExport.Prepare(info, info.audioStreamIndex, delegate (string s) { statusLine = s; }, delegate { return cancelDecode; }, out admErr);
                     });
                     while (!admTask.IsCompleted) yield return null;
                     admExporting = false;
