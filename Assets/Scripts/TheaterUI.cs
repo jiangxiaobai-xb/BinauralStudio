@@ -262,7 +262,7 @@ namespace SpatialTheater
             img.type = Image.Type.Sliced;
             img.color = new Color(0.04f, 0.05f, 0.08f, 0.88f);
             img.raycastTarget = false;
-            var tgo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var tgo = new GameObject("Text", typeof(RectTransform));
             tgo.transform.SetParent(bgGo.transform, false);
             var trt = (RectTransform)tgo.transform;
             trt.anchorMin = Vector2.zero;
