@@ -41,9 +41,15 @@ namespace SpatialTheater
             public float appliedDelayMs = 0f; // auto + trim + common shift (always >= 0)
             public int appliedDelaySamples = 0;
             public Vector3 scaledPos;         // world position from layout * rangeScale
+            public AdmTrack adm;              // v40.8: ADM object track (null = fixed speaker / bed)
+            public bool isObject;             // true = position animated from ADM keyframes
         }
 
         public readonly List<Voice> voices = new List<Voice>();
+        public bool hasObjectVoices;
+        AdmTrack[] admTracks;
+        float admLogTime = -10f;
+        int admLogCount;
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
         public bool bassEnabled = false;
@@ -184,6 +190,60 @@ namespace SpatialTheater
 
         // ---------------------------------------------------------------- build
 
+        /// <summary>v40.8: bind ADM tracks to the already-built voices (1:1 by WAV channel index).</summary>
+        public void AttachAdm(AdmProgram adm)
+        {
+            admTracks = adm != null ? adm.byChannel : null;
+            hasObjectVoices = false;
+            if (admTracks == null) return;
+            for (int i = 0; i < voices.Count && i < admTracks.Length; i++)
+            {
+                AdmTrack tr = admTracks[i];
+                if (tr == null) continue;
+                Voice v = voices[i];
+                v.adm = tr;
+                v.isObject = tr.isObject;
+                if (v.isObject) hasObjectVoices = true;
+            }
+            UpdateObjectPositions(CurrentTime);
+            Debug.Log(string.Format("[ST][ADM] attached tracks={0} objects={1} keyframes={2} hasObjectVoices={3}",
+                adm.tracks.Count, adm.objectCount, adm.keyframeCount, hasObjectVoices));
+        }
+
+        /// <summary>v40.8: move every ADM object voice to its keyframe-interpolated position at time t.</summary>
+        public void UpdateObjectPositions(float t)
+        {
+            if (!hasObjectVoices) return;
+            Vector3 refPos = ListenerReference;
+            bool doLog = Time.unscaledTime - admLogTime >= 2.0f && admLogCount < 20;
+            var sb = doLog ? new System.Text.StringBuilder() : null;
+            for (int i = 0; i < voices.Count; i++)
+            {
+                Voice v = voices[i];
+                if (!v.isObject || v.adm == null) continue;
+                Vector3 basePos = v.adm.Evaluate(t);
+                if (doLog && (v.index == 10 || v.index == 11 || v.index == 17 || v.index == 18))
+                    sb.Append(v.info.name).Append("(").Append(basePos.x.ToString("F2")).Append(",")
+                      .Append(basePos.y.ToString("F2")).Append(",").Append(basePos.z.ToString("F2")).Append(") ");
+                v.info.position = basePos;
+                Vector3 p = refPos + (basePos - refPos) * rangeScale;
+                if (!v.info.isLfe)
+                {
+                    p.x = Mathf.Clamp(p.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
+                    p.z = Mathf.Clamp(p.z, RoomBuilder.BackZ + 0.5f, RoomBuilder.FrontZ - 0.2f);
+                    p.y = Mathf.Clamp(p.y, 0.25f, RoomBuilder.Height - 0.2f);
+                }
+                v.scaledPos = p;
+                if (v.go != null) v.go.transform.position = p;
+            }
+            if (doLog)
+            {
+                admLogTime = Time.unscaledTime;
+                admLogCount++;
+                Debug.Log(string.Format("[ST][ADM] t={0:F2}s {1}", t, sb.ToString().Trim()));
+            }
+        }
+
         public void ClearVoices()
         {
             if (Instance == this) Instance = null;
@@ -199,6 +259,8 @@ namespace SpatialTheater
                 if (v.go != null) Destroy(v.go);
             }
             voices.Clear();
+            admTracks = null;
+            hasObjectVoices = false;
             ambisonicMode = false;
             ambiOrder = 0;
             ambiChannels = 0;
@@ -945,6 +1007,10 @@ namespace SpatialTheater
                 return;
             }
             if (voices.Count == 0) return;
+            if (hasObjectVoices && !followCamera)
+            {
+                UpdateObjectPositions(CurrentTime);
+            }
             if (followCamera && cam != null)
             {
                 Vector3 cp = cam.position;

@@ -1,5 +1,11 @@
 # Changelog
 
+## v40.8 — ADM BWF object playback (Atmos object trajectories)
+- WAV files that carry ADM metadata (`axml` + `chna` chunks, e.g. `oadec decode --format adm`) are detected automatically.
+- New `AdmBwf` parser reads the channel table, maps every WAV channel to its ADM object/channel format, and extracts all `audioBlockFormat` position keyframes (Cartesian XYZ / spherical, `rtime`, `duration`, `jumpPosition` interpolation).
+- Object tracks (`typeDefinition=Objects`) are rendered as individual Steam Audio voices whose world positions are interpolated from the keyframes every frame; the bed stays on fixed speaker positions. WAV channel names in the mixer rows come from the ADM objects (`Atmos_Obj_1` …), UI/levels work per object.
+- Custom/unknown channel layouts (e.g. 25-channel ADM BWF) are decoded with an `asplit` + per-channel `pan` filter graph fallback.
+
 ## v40.7 — Aspect-fit video (letterbox / pillarbox)
 - Non-16:9 videos (4:3, 21:9, vertical, …) are no longer stretched to the screen: the screen shader (`SpatialTheater/VideoScreen`) remaps UVs to the video's native aspect and fills the rest with black bars. Applied automatically on every VLC texture resize; Unity VideoPlayer fallback uses `FitInside`.
 

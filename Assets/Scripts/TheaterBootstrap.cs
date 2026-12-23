@@ -908,7 +908,23 @@ namespace SpatialTheater
             }
             else
             {
-                List<ChannelInfo> channels = ChannelLayout.BuildChannels(info.layout, info.channels);
+                List<ChannelInfo> channels = null;
+                if (info.adm != null)
+                {
+                    channels = new List<ChannelInfo>();
+                    for (int c = 0; c < info.channels; c++)
+                    {
+                        AdmTrack tr = (info.adm.byChannel != null && c < info.adm.byChannel.Length) ? info.adm.byChannel[c] : null;
+                        channels.Add(new ChannelInfo
+                        {
+                            index = c,
+                            name = tr != null ? tr.name : ("CH" + (c + 1)),
+                            position = tr != null ? tr.StaticPosition : new Vector3(0f, RoomBuilder.ListenerHeight, 0f),
+                            isLfe = tr != null && tr.isLfe,
+                        });
+                    }
+                }
+                if (channels == null) channels = ChannelLayout.BuildChannels(info.layout, info.channels);
                 string[] pcmPaths = dr.pcmPaths;
                 if (SettingsStore.Current.forceAllChannels)
                 {
@@ -921,6 +937,7 @@ namespace SpatialTheater
                     pcmPaths = ep;
                 }
                 engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
+                if (info.adm != null) engine.AttachAdm(info.adm);
                 bool ln = SettingsStore.Current.loudnessNormalize;
                 engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
                 engine.trackMeta = info.Meta ?? "";

@@ -44,6 +44,7 @@ namespace SpatialTheater
         public bool supported;
         public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
         public int ambiOrder;      // 1..3
+        public AdmProgram adm;     // v40.8: ADM BWF object metadata (null for normal files)
         // ---- v40: video + all audio streams
         public bool hasVideo;
         public int videoWidth, videoHeight;
@@ -260,6 +261,13 @@ namespace SpatialTheater
                 // fall back to generic per-channel mapping instead of failing outright
                 info.supported = true;
                 info.error = "非常见布局，按通用顺序处理";
+            }
+            if (filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                info.adm = AdmBwf.TryLoad(filePath);
+                if (info.adm != null)
+                    UnityEngine.Debug.Log(string.Format("[ST][ADM] BWF detected: objects={0} bed={1} channels={2} keyframes={3} programme='{4}'",
+                        info.adm.objectCount, info.adm.bedCount, info.adm.tracks.Count, info.adm.keyframeCount, info.adm.name));
             }
             info.ok = true;
             return info;

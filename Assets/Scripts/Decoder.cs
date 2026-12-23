@@ -168,8 +168,24 @@ namespace SpatialTheater
             // Parenthesized names such as 5.1(side) must be quoted inside the filtergraph.
             string layoutName = info.layout;
             // v40: decode the selected audio stream ordinal (ffmpeg -map 0:a:N)
-            string filter = "[0:a:" + info.audioStreamIndex + "]channelsplit=channel_layout='" + layoutName + "'";
-            for (int i = 0; i < info.channels; i++) filter += "[c" + i + "]";
+            string filter;
+            if (ChannelLayout.IsKnown(layoutName))
+            {
+                filter = "[0:a:" + info.audioStreamIndex + "]channelsplit=channel_layout='" + layoutName + "'";
+                for (int i = 0; i < info.channels; i++) filter += "[c" + i + "]";
+            }
+            else
+            {
+                // v40.8: unknown/custom layout (e.g. 25ch ADM BWF) -> split + pan each channel by index
+                var fb = new StringBuilder();
+                fb.Append("[0:a:").Append(info.audioStreamIndex).Append("]asplit=").Append(info.channels);
+                for (int i = 0; i < info.channels; i++) fb.Append("[s").Append(i).Append("]");
+                for (int i = 0; i < info.channels; i++)
+                {
+                    fb.Append(";[s").Append(i).Append("]pan=mono|c0=c").Append(i).Append("[c").Append(i).Append("]");
+                }
+                filter = fb.ToString();
+            }
 
             var sb = new StringBuilder();
             sb.Append("-hide_banner -v error -nostats -y -progress pipe:1 -vn -sn -dn ");
