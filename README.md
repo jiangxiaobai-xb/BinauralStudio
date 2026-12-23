@@ -2,6 +2,8 @@
 
 > **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.11_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.11/SpatialTheater_v41.11_win64.zip)（约 281 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
 > 全部版本：[Releases](https://github.com/jiangxiaobai-xb/SpatialTheater/releases)
+>
+> 注：v41.8 及更早版本因开源协议合规问题暂不提供下载（仅保留更新日志）；请使用 v41.9 及之后版本。
 
 Windows / VR spatial-audio theater built with Unity 2022.3.
 
