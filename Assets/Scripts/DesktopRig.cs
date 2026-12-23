@@ -7,6 +7,7 @@ namespace SpatialTheater
     {
         public Camera cam;
         public AudioListener listener;
+        public Transform headAudio;   // v41.15: separate listener node for experimental head micro-motion
         public float eyeHeight = 1.6f;
         public float walkSpeed = 2.4f;
         public float runSpeed = 5.5f;
@@ -26,7 +27,8 @@ namespace SpatialTheater
         public void Build(Camera camera)
         {
             cam = camera;
-            listener = camera.GetComponent<AudioListener>();
+            listener = camera.GetComponentInChildren<AudioListener>();
+            headAudio = listener != null ? listener.transform : null;
             cam.transform.SetParent(transform, false);   // camera must follow the rig!
             boundX = RoomBuilder.Width * 0.5f - 0.35f;
             boundZMin = RoomBuilder.BackZ + 0.5f;
@@ -39,6 +41,28 @@ namespace SpatialTheater
             pitch = 0f;
             lastMousePos = Input.mousePosition;
             hadLockFocus = true;
+        }
+
+        void LateUpdate()
+        {
+            if (headAudio == null) return;
+            SettingsData st = SettingsStore.Current;
+            if (!st.headMotion)
+            {
+                if (headAudio.localPosition != Vector3.zero) headAudio.localPosition = Vector3.zero;
+                if (headAudio.localRotation != Quaternion.identity) headAudio.localRotation = Quaternion.identity;
+                return;
+            }
+            float s = Mathf.Clamp01(st.headMotionStrength);
+            float t = Time.unscaledTime;
+            // Sum of slow, incommensurate sines: smooth continuous micro-motion, no snaps.
+            float yaw = (Mathf.Sin(t * 0.37f) * 0.6f + Mathf.Sin(t * 0.71f + 1.3f) * 0.35f) * 1.2f * s;
+            float pitch = (Mathf.Sin(t * 0.29f + 2.1f) * 0.5f + Mathf.Sin(t * 0.53f) * 0.3f) * 0.7f * s;
+            float x = (Mathf.Sin(t * 0.23f + 0.6f) * 0.6f + Mathf.Sin(t * 0.41f) * 0.4f) * 0.012f * s;
+            float y = (Mathf.Sin(t * 0.31f + 1.9f) * 0.5f + Mathf.Sin(t * 0.47f) * 0.3f) * 0.008f * s;
+            float z = (Mathf.Sin(t * 0.19f + 3.0f) * 0.6f + Mathf.Sin(t * 0.43f) * 0.4f) * 0.015f * s;
+            headAudio.localPosition = new Vector3(x, y, z);
+            headAudio.localRotation = Quaternion.Euler(pitch, yaw, 0f);
         }
 
         void OnEnable()

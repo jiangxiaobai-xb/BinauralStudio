@@ -197,8 +197,10 @@ namespace SpatialTheater
             dcam.fieldOfView = 78f;
             dcam.nearClipPlane = 0.05f;
             dcam.farClipPlane = 100f;
-            dcamGo.AddComponent<AudioListener>();
-            try { dcamGo.AddComponent<SteamAudio.SteamAudioListener>(); } catch { }
+            var dheadGo = new GameObject("HeadAudio");
+            dheadGo.transform.SetParent(dcamGo.transform, false);
+            dheadGo.AddComponent<AudioListener>();
+            try { dheadGo.AddComponent<SteamAudio.SteamAudioListener>(); } catch { }
             desktopRig = drGo.AddComponent<DesktopRig>();
             desktopRig.Build(dcam);
 

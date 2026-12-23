@@ -55,6 +55,9 @@ namespace SpatialTheater
         RectTransform matPopup;
         int matPopupWhich = -1;
         InputField lyricsUrlInput;
+        UiToggle headMotionToggle;
+        UiSlider headMotionBar;
+        Text headMotionVal;
 
         // ---- v40.2 key binding UI
         RectTransform keyOverlay;
@@ -898,7 +901,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 620f;
+            const float W = 560f, H = 648f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -976,7 +979,16 @@ namespace SpatialTheater
 
             UiKit.Label(root, "ExpInfo2", "可用占位符：{song} 歌名 · {artist} 歌手 · {query} 歌手+歌名。本地同名 .lrc 与内嵌歌词优先；房间材质选择后重建 Steam Audio 声学网格、立即生效。", 11, 16, 478, W - 32, 52, UiKit.TextFaint, TextAnchor.MiddleLeft);
             UiKit.Button(root, "RoomDefaultBtn", "恢复默认材质", 12, 392, 372, 152, 28, OnRoomDefaultClicked);
-            UiKit.Button(root, "DiagBtn", "声道诊断", 13, 392, 536, 152, 30, delegate { if (controller != null) { HideGuideOverlay(); controller.StartDiagnostic(); } });
+
+            // ---- v41.15: experimental binaural head micro-motion
+            UiKit.Label(root, "HeadMotionLabel", "头部微动 HEAD MOTION（实验）", 13, 16, 558, 260, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            headMotionToggle = UiKit.Toggle(root, "HeadMotionToggle", 280, 558, SettingsStore.Current.headMotion, OnHeadMotionToggle);
+            UiKit.Button(root, "DiagBtn", "声道诊断", 13, 392, 558, 152, 30, delegate { if (controller != null) { HideGuideOverlay(); controller.StartDiagnostic(); } });
+            UiKit.Label(root, "HeadMotionStrengthLabel", "微动强度", 12, 16, 598, 90, 28, UiKit.TextDim, TextAnchor.MiddleLeft);
+            headMotionBar = UiKit.Slider(root, "HeadMotionBar", 116, 598, 300, 28, 0f, 1f, OnHeadMotionStrength);
+            headMotionVal = UiKit.Label(root, "HeadMotionVal", "0.50", 12, 424, 598, 70, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            headMotionBar.SetValue(SettingsStore.Current.headMotionStrength);
+            headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
@@ -1037,6 +1049,9 @@ namespace SpatialTheater
             if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
             if (avLeadBar != null) avLeadBar.SetValue(d.avVideoLeadMs);
             if (avLeadVal != null) avLeadVal.text = d.avVideoLeadMs.ToString("0");
+            if (headMotionToggle != null) headMotionToggle.SetOn(d.headMotion, false);
+            if (headMotionBar != null && !headMotionBar.dragging) headMotionBar.SetValue(d.headMotionStrength);
+            if (headMotionVal != null) headMotionVal.text = d.headMotionStrength.ToString("0.00");
             RefreshRoomReflectUI();
         }
 
@@ -1045,6 +1060,21 @@ namespace SpatialTheater
             SettingsStore.Current.admObjectOffsetDrag = v;
             SettingsStore.MarkDirty();
             Debug.Log("[ST][Place] ADM object drag offsets=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnHeadMotionToggle(bool v)
+        {
+            SettingsStore.Current.headMotion = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][HeadMotion] enabled=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnHeadMotionStrength(float v)
+        {
+            SettingsStore.Current.headMotionStrength = Mathf.Clamp01(v);
+            SettingsStore.MarkDirty();
+            if (headMotionVal != null) headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
+            Debug.Log("[ST][HeadMotion] strength=" + SettingsStore.Current.headMotionStrength.ToString("0.00"));
         }
 
         void OpenMatPopup(int which)
