@@ -65,6 +65,37 @@ namespace SpatialTheater
         {
             if (suspended)
             {
+                // v40.1: placement mode keeps the cursor free for dragging, but still allows the
+                // camera to look around / walk so speakers behind the viewer are reachable:
+                // RMB-drag look, Shift+Q/E turn, WASD walk.
+                float sh = 0f, sv = 0f;
+                if (Input.GetKey(KeyCode.A)) sh -= 1f;
+                if (Input.GetKey(KeyCode.D)) sh += 1f;
+                if (Input.GetKey(KeyCode.W)) sv += 1f;
+                if (Input.GetKey(KeyCode.S)) sv -= 1f;
+                if (sh != 0f || sv != 0f)
+                {
+                    float sspeed = (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ? runSpeed : walkSpeed;
+                    MoveStep(sh, sv, sspeed, Time.deltaTime);
+                }
+                UpdateGround();
+                if (cam != null && Input.GetMouseButton(1))
+                {
+                    Vector3 mp = Input.mousePosition;
+                    Vector3 d = mp - lastMousePos;
+                    if (d.sqrMagnitude > 0.0001f)
+                        TurnStep(d.x * mousePositionSensitivity, -d.y * mousePositionSensitivity);
+                }
+                if (cam != null)
+                {
+                    float turn = 0f;
+                    bool shf = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                    if (Input.GetKey(KeyCode.LeftArrow)) turn -= 1f;
+                    if (Input.GetKey(KeyCode.RightArrow)) turn += 1f;
+                    if (shf && Input.GetKey(KeyCode.Q)) turn -= 1f;
+                    if (shf && Input.GetKey(KeyCode.E)) turn += 1f;
+                    if (turn != 0f) TurnStep(turn * 90f * Time.deltaTime, 0f);
+                }
                 lastMousePos = Input.mousePosition;
                 zeroAxisFrames = 0;
                 return;

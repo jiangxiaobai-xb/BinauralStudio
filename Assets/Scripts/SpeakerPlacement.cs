@@ -190,7 +190,7 @@ namespace SpatialTheater
             if (ui != null)
             {
                 ui.SetPlacementUI(true);
-                ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 松手保存 · P/ESC 退出");
+                ui.ShowPlacementHint("摆位模式: 左键拖动音箱 · 右键拖转视角 · WASD 走动 · P/ESC 退出");
             }
             Debug.Log(string.Format("[ST][Place] enter: speakers={0} range={1:0.00}x visualsForced={2} cursor=unlocked",
                 engine.voices.Count, engine.rangeScale, hidWasOff));

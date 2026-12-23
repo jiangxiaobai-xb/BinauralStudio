@@ -324,9 +324,10 @@ namespace SpatialTheater
 
             UiKit.Label(sc, "FollowLabel", "跟随相机  FOLLOW", 15, 16, 112, 150, 36, UiKit.TextMain);
             followToggle = UiKit.Toggle(sc, "FollowToggle", 158, 116, SettingsStore.Current.speakerFollowCamera, OnFollowToggleValue);
-            UiKit.Label(sc, "FollowHint", "开: 音箱随视角整体移动   关: 世界固定", 12, 232, 112, 512, 36, UiKit.TextDim);
-            var pbtn = UiKit.Button(sc, "PlaceMode", "摆位模式  P", 13, 750, 114, 192, 32, OnPlaceClicked);
+            UiKit.Label(sc, "FollowHint", "开: 音箱随视角整体移动   关: 世界固定", 12, 232, 112, 400, 36, UiKit.TextDim);
+            var pbtn = UiKit.Button(sc, "PlaceMode", "摆位模式  P", 13, 650, 114, 152, 32, OnPlaceClicked);
             placeBtnText = pbtn.transform.Find("Label").GetComponent<Text>();
+            UiKit.Button(sc, "ResetPlace", "恢复默认位置", 12, 808, 114, 136, 32, OnResetPlaceClicked);
 
             UiKit.Label(sc, "WaveLabel", "浪高  WAVE", 15, 16, 152, 140, 36, UiKit.TextMain);
             waveBar = UiKit.Slider(sc, "WaveBar", 158, 152, 650, 36, 0.15f, 1.5f, OnWaveChanged);
@@ -1439,6 +1440,15 @@ namespace SpatialTheater
         void OnPlaceClicked()
         {
             if (placer != null) placer.Toggle();
+        }
+
+        void OnResetPlaceClicked()
+        {
+            SpeakerPlacement.ResetAll("ui");
+            if (placer != null) placer.Exit();
+            RefreshPlacementUI();
+            ShowPlacementHint("音箱位置已恢复默认");
+            Debug.Log("[ST][Place] reset button pressed");
         }
 
         public void SetPlacementUI(bool on)
