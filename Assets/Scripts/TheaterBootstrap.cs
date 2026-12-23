@@ -61,8 +61,9 @@ namespace SpatialTheater
         // a deliberate double-click can force it on for the current file only.
         bool admForceAll = false;
         string admForcePath = null;
+        bool admModeActive = false;
         public bool AdmForceAll { get { return admForceAll && !string.IsNullOrEmpty(lastPath) && string.Equals(lastPath, admForcePath, StringComparison.OrdinalIgnoreCase); } }
-        public bool IsAdmMode { get { return currentInfo != null && currentInfo.adm != null; } }
+        public bool IsAdmMode { get { return admModeActive || (currentInfo != null && currentInfo.adm != null); } }
         public static bool verboseLog = false; // -stverbose: periodic [ST][Sync]/[ST][Level]/memory logs
         bool demoWalk = false;
         bool hasCamPose = false;
@@ -934,6 +935,7 @@ namespace SpatialTheater
             // v41: progressive segmented decode — start playing after the first 15 s segment
             // is ready (seconds instead of decoding the whole movie / reading the whole container)
             bool admInput = decodeInfo.adm != null;
+            admModeActive = admInput;
             bool effForceAll = SettingsStore.Current.forceAllChannels && (!admInput || AdmForceAll);
             bool wantProgressive = !info.ambisonic &&
                                    !(effForceAll && !admInput) &&
