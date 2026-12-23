@@ -31,8 +31,9 @@ namespace SpatialTheater
         public bool AutoPlayOnPrepare = false;
 
         // ---- v40 debug/config: flip can be forced from the command line (-vlcflipx / -vlcflipy)
-        public static bool FlipX = ParseFlag("-vlcflipx");
-        public static bool FlipY = ParseFlag("-vlcflipy");
+        // Unity's RenderTexture y-axis is bottom-up while VLC writes top-down -> Y flip on by default.
+        public static bool FlipX = ParseFlag("-vlcflipx") && !ParseFlag("-vlcnoflipx");
+        public static bool FlipY = !ParseFlag("-vlcnoflipy") || ParseFlag("-vlcflipy");
 
         // ---- backends
         bool useVlc;
