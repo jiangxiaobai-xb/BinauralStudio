@@ -1,5 +1,8 @@
 # Changelog
 
+## v40.7 — Aspect-fit video (letterbox / pillarbox)
+- Non-16:9 videos (4:3, 21:9, vertical, …) are no longer stretched to the screen: the screen shader (`SpatialTheater/VideoScreen`) remaps UVs to the video's native aspect and fills the rest with black bars. Applied automatically on every VLC texture resize; Unity VideoPlayer fallback uses `FitInside`.
+
 ## v40 — LibVLC video backend, multi audio tracks, speaker placement, AmbiX, experiments & UI polish
 - **LibVLC video backend**: video (mp4, mkv, ts, m2ts, HEVC, …) now plays through an embedded vlc-unity / LibVLC 4 pipeline with D3D11VA hardware decoding; automatic fallback to Unity VideoPlayer if the VLC plugins are missing. Tested up to 4K.
 - **Multi audio track selection**: mkv/ts files with several audio tracks — TRANSPORT panel shows `音轨 n/N` (language / channels), click to cycle; selection persists per file and playback resumes at the same position.

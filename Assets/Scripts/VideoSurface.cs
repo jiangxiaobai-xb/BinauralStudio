@@ -118,6 +118,7 @@ namespace SpatialTheater
             GL.Clear(true, true, Color.black);
             RenderTexture.active = prev;
             ScreenMaterial.mainTexture = TargetTexture;
+            ResetAspect();
 
             if (!TryInitVlc())
                 InitUnityPlayer();
@@ -192,8 +193,33 @@ namespace SpatialTheater
             if (useVlc && ScreenMaterial != null && rt != null)
             {
                 ScreenMaterial.mainTexture = rt;
+                ApplyAspect(rt.width, rt.height);
                 Debug.Log("[ST][Video] texture resized -> " + rt.width + "x" + rt.height);
             }
+        }
+
+        // ---- v40.7 aspect-fit: fit the video into the 16:9 screen quad, letterbox/pillarbox the rest
+        static readonly float ScreenAR = RoomBuilder.ScreenWidth / RoomBuilder.ScreenHeight;
+        int aspectW = -1, aspectH = -1;
+
+        void ApplyAspect(int tw, int th)
+        {
+            if (ScreenMaterial == null) return;
+            if (tw <= 0 || th <= 0 || (tw == aspectW && th == aspectH)) return;
+            aspectW = tw; aspectH = th;
+            float ar = (float)tw / th;
+            float sx = 1f, sy = 1f;
+            if (ar > ScreenAR) sy = ScreenAR / ar;       // wider than screen -> bars top/bottom
+            else if (ar < ScreenAR) sx = ar / ScreenAR;  // taller than screen -> bars left/right
+            float invx = 1f / sx, invy = 1f / sy;
+            ScreenMaterial.SetVector("_Aspect", new Vector4(invx, invy, 0.5f - 0.5f * invx, 0.5f - 0.5f * invy));
+            Debug.Log(string.Format("[ST][Video] aspect {0}x{1} (ar={2:F3}) -> content {3:F3}x{4:F3} of screen", tw, th, ar, sx, sy));
+        }
+
+        void ResetAspect()
+        {
+            aspectW = aspectH = -1;
+            if (ScreenMaterial != null) ScreenMaterial.SetVector("_Aspect", new Vector4(1f, 1f, 0f, 0f));
         }
 
         /// <summary>Called from Update: moves VLC native flags into the public state, on the main thread.</summary>
@@ -253,7 +279,12 @@ namespace SpatialTheater
                 if (rt != null && ScreenMaterial.mainTexture != rt)
                 {
                     ScreenMaterial.mainTexture = rt;
+                    ApplyAspect(rt.width, rt.height);
                     Debug.Log("[ST][Video] OutputTexture -> " + rt.width + "x" + rt.height);
+                }
+                else if (rt != null)
+                {
+                    ApplyAspect(rt.width, rt.height);
                 }
             }
         }
@@ -268,6 +299,7 @@ namespace SpatialTheater
             player.source = VideoSource.Url;
             player.renderMode = VideoRenderMode.RenderTexture;
             player.targetTexture = TargetTexture;
+            player.aspectRatio = VideoAspectRatio.FitInside;   // letterbox inside the RT (our shader adds none for unity backend)
             player.audioOutputMode = VideoAudioOutputMode.None;
             player.isLooping = false;
             player.skipOnDrop = true;
@@ -334,6 +366,7 @@ namespace SpatialTheater
             vlc = null;
             vlcMp = null;
             if (ScreenMaterial != null) ScreenMaterial.mainTexture = TargetTexture;
+            ResetAspect();
             if (!useUnity) InitUnityPlayer();
             return Open(path);
         }
@@ -347,6 +380,7 @@ namespace SpatialTheater
             }
             catch { }
             if (ScreenMaterial != null && TargetTexture != null) ScreenMaterial.mainTexture = TargetTexture;
+            ResetAspect();
             FilePath = null;
             Opened = false;
             IsPrepared = false;

@@ -27,7 +27,11 @@ namespace SpatialTheater
             quad.transform.localScale = new Vector3(RoomBuilder.ScreenWidth, RoomBuilder.ScreenHeight, 1f);
             var col = quad.GetComponent<Collider>();
             if (col != null) Destroy(col);
-            screenMat = new Material(mats.videoScreen != null ? mats.videoScreen : TheaterAssets.MakeUnlit());
+            // v40.7: dedicated screen shader with aspect-fit (_Aspect) letterbox/pillarbox support
+            Shader vs = Resources.Load<Shader>("VideoScreen");
+            if (vs == null) vs = Shader.Find("SpatialTheater/VideoScreen");
+            Material baseMat = vs != null ? new Material(vs) : (mats.videoScreen != null ? mats.videoScreen : TheaterAssets.MakeUnlit());
+            screenMat = new Material(baseMat);
             screenMat.name = "ScreenRuntimeMat";
             screenRenderer = quad.GetComponent<Renderer>();
             screenRenderer.sharedMaterial = screenMat;
