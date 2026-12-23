@@ -2,7 +2,7 @@
 
 ## v41.8 — ADM object channels are locked in placement mode
 - In Atmos/ADM playback, the 15 object channels (Atmos_Obj_*) can no longer be dragged: hovering shows "ADM 对象声道由全景声元数据驱动，不可拖动" and clicking shows a toast. Only the 10 fixed BED channels are movable (and their sound follows via Steam Audio position + delay recalculation).
-- Ray picking prefers a BED speaker behind an object box, so overlapping object boxes no longer block dragging BED channels.
+- Nearest box wins the pick: clicking a locked object box is blocked (shows the hint) and does not fall through to a BED speaker behind it.
 - Planned for the next update (not in this build): allow dragging ADM objects as a manual offset on top of their keyframe trajectory (option 2, owner 2026-12-23).
 
 ## v41.7 — "Force all channels" disabled for Atmos/ADM (double-click override)

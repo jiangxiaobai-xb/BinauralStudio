@@ -437,7 +437,6 @@ namespace SpatialTheater
                 RaycastHit[] hits = Physics.RaycastAll(ray, 40f);
                 float bestSpeaker = float.MaxValue;
                 float bestGizmo = float.MaxValue;
-                float bestObj = float.MaxValue;
                 for (int hi = 0; hi < hits.Length; hi++)
                 {
                     Collider c = hits[hi].collider;
@@ -450,20 +449,15 @@ namespace SpatialTheater
                         continue;
                     }
                     var h = c.GetComponent<SpeakerHandle>();
-                    if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count)
+                    if (h != null && h.voiceIndex >= 0 && h.voiceIndex < engine.voices.Count && hits[hi].distance < bestSpeaker)
                     {
-                        // v41.8: ADM object voices are driven by metadata and locked; they are
-                        // not draggable, and fixed bed speakers behind them still win the pick.
-                        if (engine.voices[h.voiceIndex].isObject)
-                        {
-                            if (hits[hi].distance < bestObj) { bestObj = hits[hi].distance; hitObjIndex = h.voiceIndex; }
-                        }
-                        else if (hits[hi].distance < bestSpeaker)
-                        {
-                            bestSpeaker = hits[hi].distance;
-                            hitIndex = h.voiceIndex;
-                            hit = hits[hi];
-                        }
+                        bestSpeaker = hits[hi].distance;
+                        hit = hits[hi];
+                        // v41.8b: the nearest box wins the pick. If it is a locked ADM object,
+                        // block the drag instead of falling through to a BED speaker behind it
+                        // (otherwise clicking an object box still drags an overlapping BED box).
+                        if (engine.voices[h.voiceIndex].isObject) hitObjIndex = h.voiceIndex;
+                        else { hitObjIndex = -1; hitIndex = h.voiceIndex; }
                     }
                 }
                 if (hitGizmo >= 0 && gizmoDragAxis < 0) hitIndex = -1;
