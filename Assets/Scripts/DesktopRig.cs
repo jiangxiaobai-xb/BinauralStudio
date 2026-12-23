@@ -14,6 +14,7 @@ namespace SpatialTheater
         public float mousePositionSensitivity = 0.12f;
         public float pitch = 0f;
         public float yaw = 0f;
+        public bool suspended = false;   // v39: placement mode freezes camera input (cursor used to drag speakers)
 
         float boundX, boundZMin, boundZMax;
         Vector3 lastMousePos;
@@ -62,6 +63,12 @@ namespace SpatialTheater
 
         void Update()
         {
+            if (suspended)
+            {
+                lastMousePos = Input.mousePosition;
+                zeroAxisFrames = 0;
+                return;
+            }
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 bool locked = Cursor.lockState == CursorLockMode.Locked;

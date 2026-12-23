@@ -125,13 +125,22 @@ namespace SpatialTheater
 
         public static readonly Vector3 ListenerReference = new Vector3(0f, 1.6f, 0f);
 
+        // v39: AmbiX ambisonic playback (Steam Audio Ambisonic decoder, order 1..3 -> 4/9/16 ch)
+        public bool ambisonicMode = false;
+        public int ambiOrder = 0;
+        public int ambiChannels = 0;
+        public AmbisonicStream ambiPcm;
+        public GameObject ambiGo;
+        public AudioSource ambiSrc;
+        bool HasAny { get { return voices.Count > 0 || ambisonicMode; } }
+
         double scheduledDsp = 0;
         float playStartTime = 0f;
         float driftCheckTimer = 0f;
         int driftEvents = 0;
 
-        public int ChannelCount { get { return voices.Count; } }
-        public bool HasMedia { get { return voices.Count > 0; } }
+        public int ChannelCount { get { return ambisonicMode ? ambiChannels : voices.Count; } }
+        public bool HasMedia { get { return voices.Count > 0 || ambisonicMode; } }
         public bool HasLfe
         {
             get { for (int i = 0; i < voices.Count; i++) if (voices[i].info.isLfe) return true; return false; }
@@ -142,7 +151,7 @@ namespace SpatialTheater
         {
             get
             {
-                if (voices.Count == 0) return 0f;
+                if (!HasAny) return 0f;
                 if (state == State.Playing)
                 {
                     double now = AudioSettings.dspTime;
@@ -190,6 +199,12 @@ namespace SpatialTheater
                 if (v.go != null) Destroy(v.go);
             }
             voices.Clear();
+            ambisonicMode = false;
+            ambiOrder = 0;
+            ambiChannels = 0;
+            if (ambiPcm != null) { ambiPcm.Close(); ambiPcm = null; }
+            if (ambiGo != null) { Destroy(ambiGo); ambiGo = null; }
+            ambiSrc = null;
         }
 
         /// <summary>Create streamed clips + AudioSources + processors. Settings are applied per channel.</summary>
@@ -201,6 +216,20 @@ namespace SpatialTheater
             duration = samples / (float)Decoder.SampleRate;
 
             int n = channels.Length;
+            // v39: restore per-speaker placement overrides saved by placement mode
+            int restored = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 saved;
+                if (SpeakerPlacement.TryGet(channels[i].name, out saved))
+                {
+                    var ci2 = new ChannelInfo { index = channels[i].index, name = channels[i].name, position = saved, isLfe = channels[i].isLfe };
+                    channels[i] = ci2;
+                    restored++;
+                }
+            }
+            if (restored > 0)
+                Debug.Log(string.Format("[ST][Place] restored {0} saved speaker positions from settings", restored));
             SettingsStore.EnsureChannels(n);
             SettingsData st = SettingsStore.Current;
             rangeScale = Mathf.Clamp(st.rangeScale, RangeMin, RangeMax);
@@ -380,6 +409,56 @@ namespace SpatialTheater
                 masterDb, MasterGain, bassEnabled ? "ON" : "OFF", bassCrossover, HasLfe, activeOutputMode, sb.ToString()));
         }
 
+        /// <summary>v39: build an ambisonic (AmbiX, ACN/SN3D) stream decoded by Steam Audio's
+        /// SteamAudioAmbisonicSource. channels = 4/9/16 for order 1/2/3.</summary>
+        public void BuildAmbisonic(string pcmPath, int frames, int channels, int order, string fileNameLog)
+        {
+            ClearVoices();
+            Instance = this;
+            ambisonicMode = true;
+            ambiOrder = order;
+            ambiChannels = channels;
+            totalSamples = frames;
+            duration = frames / (float)Decoder.SampleRate;
+            fileName = fileNameLog ?? "";
+            ambiPcm = new AmbisonicStream(pcmPath, frames, channels);
+            ambiGo = new GameObject("AmbisonicSource");
+            ambiGo.transform.SetParent(transform, false);
+            ambiGo.transform.position = ListenerReference;
+            ambiGo.transform.rotation = Quaternion.identity;
+            ambiSrc = ambiGo.AddComponent<AudioSource>();
+            ambiSrc.clip = ambiPcm.CreateClip();
+            ambiSrc.playOnAwake = false;
+            ambiSrc.loop = false;
+            ambiSrc.dopplerLevel = 0f;
+            ambiSrc.spatialBlend = 1f;
+            ambiSrc.spatialize = true;
+            ambiSrc.rolloffMode = AudioRolloffMode.Linear;
+            ambiSrc.minDistance = 50f;
+            ambiSrc.maxDistance = 100f;
+            ambiSrc.priority = 0;
+            ambiSrc.reverbZoneMix = 0f;
+            ambiSrc.volume = 1f;
+            bool saOk = false;
+            try
+            {
+                var sa = ambiGo.AddComponent<SteamAudio.SteamAudioAmbisonicSource>();
+                sa.applyHRTF = true;
+                saOk = true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[ST][Ambi] SteamAudioAmbisonicSource unavailable: " + e.Message);
+            }
+            state = State.Ready;
+            playhead = 0f;
+            finished = false;
+            ApplyAllVolumes();
+            Debug.Log(string.Format(
+                "[ST][Ambi] built order={0} channels={1} frames={2} length={3:F2}s source=SteamAudioAmbisonicSource({4}) applyHRTF=true rotateWithCamera=1",
+                order, channels, frames, duration, saOk ? "ok" : "MISSING"));
+        }
+
         /// <summary>Set the Steam Audio reflections mix (0..1) on every non-LFE vocal channel.</summary>
         public void SetReverbMix(float v, bool log = true)
         {
@@ -457,6 +536,7 @@ namespace SpatialTheater
         public void ApplyAllVolumes()
         {
             foreach (var v in voices) ApplyVolume(v);
+            if (ambisonicMode && ambiSrc != null) ambiSrc.volume = MasterGain;
         }
 
         // ---------------------------------------------------------- gain control (dB)
@@ -580,6 +660,39 @@ namespace SpatialTheater
             RecomputeDelays(log);
         }
 
+        /// <summary>Move one speaker (v39 placement mode): sets base layout position, then refreshes
+        /// Steam Audio world position (distance attenuation / HRTF / reflections) + auto delay.</summary>
+        public void MoveSpeaker(int index, Vector3 basePos, bool log)
+        {
+            if (index < 0 || index >= voices.Count) return;
+            Voice v = voices[index];
+            v.info.position = basePos;
+            ApplyRangeScale(false);
+            if (log)
+                Debug.Log(string.Format(
+                    "[ST][Place] engine move ch{0} {1} base=({2:F2},{3:F2},{4:F2}) world=({5:F2},{6:F2},{7:F2}) autoDelay={8:F2}ms trim={9:F1}ms range={10:0.00}x",
+                    index, v.info.name, basePos.x, basePos.y, basePos.z,
+                    v.scaledPos.x, v.scaledPos.y, v.scaledPos.z, v.autoDelayMs, v.userDelayMs, rangeScale));
+        }
+
+        /// <summary>Restore every speaker to its ChannelLayout default position (scene switch).</summary>
+        public void ResetSpeakerPositions()
+        {
+            int changed = 0;
+            for (int i = 0; i < voices.Count; i++)
+            {
+                Voice v = voices[i];
+                Vector3 def = ChannelLayout.PositionOf(v.info.name);
+                if (Vector3.Distance(def, v.info.position) > 0.0001f) changed++;
+                v.info.position = def;
+            }
+            if (voices.Count > 0)
+            {
+                ApplyRangeScale(false);
+                Debug.Log(string.Format("[ST][Place] defaults restored: changed={0} speakers={1}", changed, voices.Count));
+            }
+        }
+
         /// <summary>Toggle "speakers follow the camera": ON = whole array moves rigidly with the
         /// camera/head (sound stays at the same relative direction); OFF = snap back to world.</summary>
         public void SetFollowCamera(bool on)
@@ -667,6 +780,7 @@ namespace SpatialTheater
             {
                 if (v.pcm != null) v.pcm.Seek(sample);
             }
+            if (ambisonicMode && ambiPcm != null) ambiPcm.Seek(sample);
             playhead = t;
         }
 
@@ -676,6 +790,10 @@ namespace SpatialTheater
             if (SpeakerModeActive)
             {
                 mixer.PlayAt(playhead, t0);
+            }
+            else if (ambisonicMode)
+            {
+                if (ambiSrc != null) ambiSrc.PlayScheduled(t0);
             }
             else
             {
@@ -696,9 +814,19 @@ namespace SpatialTheater
                 reason, t0, leadSeconds, voices.Count, playhead));
         }
 
+        void StopSources()
+        {
+            if (SpeakerModeActive) mixer.Stop();
+            else if (ambisonicMode)
+            {
+                if (ambiSrc != null) ambiSrc.Stop();
+            }
+            else foreach (var v in voices) if (v.src != null) v.src.Stop();
+        }
+
         public void Play()
         {
-            if (voices.Count == 0) return;
+            if (!HasAny) return;
             if (state == State.Playing) return;
             if (state == State.Paused)
             {
@@ -716,25 +844,23 @@ namespace SpatialTheater
         {
             if (state != State.Playing) return;
             playhead = CurrentTime;
-            if (SpeakerModeActive) mixer.Stop();
-            else foreach (var v in voices) if (v.src != null) v.src.Stop();
+            StopSources();
             state = State.Paused;
             Debug.Log(string.Format("[ST][Audio] Paused at {0:F3}s", playhead));
         }
 
         public void Stop()
         {
-            if (SpeakerModeActive) mixer.Stop();
-            else foreach (var v in voices) if (v.src != null) v.src.Stop();
+            StopSources();
             playhead = 0f;
             finished = false;
-            if (voices.Count > 0) state = State.Ready;
+            if (HasAny) state = State.Ready;
             Debug.Log("[ST][Audio] Stopped");
         }
 
         public void TogglePlay()
         {
-            if (voices.Count == 0) return;
+            if (!HasAny) return;
             if (state == State.Playing) Pause();
             else if (state == State.Paused || state == State.Ready) Play();
             else if (state == State.Idle) Play();
@@ -742,12 +868,8 @@ namespace SpatialTheater
 
         public void Restart()
         {
-            if (voices.Count == 0) return;
-            if (state == State.Playing)
-            {
-                if (SpeakerModeActive) mixer.Stop();
-                else foreach (var v in voices) if (v.src != null) v.src.Stop();
-            }
+            if (!HasAny) return;
+            if (state == State.Playing) StopSources();
             SetPlayheadInternal(0f);
             StartScheduled(0.15f, "restart");
         }
@@ -759,15 +881,11 @@ namespace SpatialTheater
 
         public void SeekTo(float t)
         {
-            if (voices.Count == 0) return;
+            if (!HasAny) return;
             float before = CurrentTime;
             t = Mathf.Clamp(t, 0f, Mathf.Max(0f, duration - 0.05f));
             bool wasPlaying = state == State.Playing;
-            if (wasPlaying)
-            {
-                if (SpeakerModeActive) mixer.Stop();
-                else foreach (var v in voices) if (v.src != null) v.src.Stop();
-            }
+            if (wasPlaying) StopSources();
             SetPlayheadInternal(t);
             if (wasPlaying)
             {
@@ -785,8 +903,15 @@ namespace SpatialTheater
 
         void LateUpdate()
         {
-            if (voices.Count == 0) return;
             Transform cam = Camera.main != null ? Camera.main.transform : null;
+            if (ambisonicMode)
+            {
+                // Keep the ambisonic source at the listener with world-fixed orientation so the
+                // sound field rotates with the DesktopRig camera (AmbiX field is world-anchored).
+                if (ambiGo != null && cam != null) ambiGo.transform.position = cam.position;
+                return;
+            }
+            if (voices.Count == 0) return;
             if (followCamera && cam != null)
             {
                 Vector3 cp = cam.position;
@@ -809,13 +934,12 @@ namespace SpatialTheater
 
         void Update()
         {
-            if (state != State.Playing || voices.Count == 0) return;
+            if (state != State.Playing || !HasAny) return;
 
             float t = CurrentTime;
             if (AudioSettings.dspTime >= scheduledDsp && t >= duration - 0.0005f)
             {
-                if (SpeakerModeActive) mixer.Stop();
-                else foreach (var v in voices) if (v.src != null) v.src.Stop();
+                StopSources();
                 state = State.Ready;
                 playhead = 0f;
                 finished = true;
@@ -823,7 +947,7 @@ namespace SpatialTheater
                 return;
             }
 
-            if (SpeakerModeActive) return;
+            if (SpeakerModeActive || ambisonicMode) return;
             driftCheckTimer += Time.unscaledDeltaTime;
             if (driftCheckTimer >= 1f)
             {

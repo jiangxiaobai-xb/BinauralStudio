@@ -44,6 +44,7 @@ namespace SpatialTheater
 
         public AudioEngine engine;
         public TheaterBootstrap controller;
+        public PlacementController placer;
 
         Canvas mixerCanvas;
         Canvas browserCanvas;
@@ -97,6 +98,8 @@ namespace SpatialTheater
         int eqSel = 2;
         Text screenBtnText;
         Text sceneBtnText;
+        Text placeBtnText;
+        Text followHintText;
         Text outputBtnText;
         Text outputInfoText;
         UiSlider waveBar;
@@ -156,7 +159,7 @@ namespace SpatialTheater
         const float BassH = 64f;
 
         const string HintKeys = "空格 播放/暂停 · R 重播 · ←/→ ±5s · [ ] 选通道 · -/= ±1dB · M 主静音";
-        const string HintKeys2 = "H 隐藏面板 · Z/X 距离感 · Q/E EQ ±1dB · 1-8 静音 · O 打开文件 · V 桌面/VR · ESC 鼠标 · 延迟自动对齐最远声道 ±0.5ms 微调";
+        const string HintKeys2 = "H 隐藏面板 · P 摆位 · Z/X 距离感 · Q/E EQ ±1dB · 1-8 静音 · O 打开文件 · V 桌面/VR · ESC 鼠标 · 延迟自动对齐 ±0.5ms 微调";
 
         static readonly string[] Exts =
         {
@@ -321,7 +324,9 @@ namespace SpatialTheater
 
             UiKit.Label(sc, "FollowLabel", "跟随相机  FOLLOW", 15, 16, 112, 150, 36, UiKit.TextMain);
             followToggle = UiKit.Toggle(sc, "FollowToggle", 158, 116, SettingsStore.Current.speakerFollowCamera, OnFollowToggleValue);
-            UiKit.Label(sc, "FollowHint", "开: 音箱随视角整体移动   关: 回到世界固定位置", 12, 232, 112, 600, 36, UiKit.TextDim);
+            UiKit.Label(sc, "FollowHint", "开: 音箱随视角整体移动   关: 世界固定", 12, 232, 112, 512, 36, UiKit.TextDim);
+            var pbtn = UiKit.Button(sc, "PlaceMode", "摆位模式  P", 13, 750, 114, 192, 32, OnPlaceClicked);
+            placeBtnText = pbtn.transform.Find("Label").GetComponent<Text>();
 
             UiKit.Label(sc, "WaveLabel", "浪高  WAVE", 15, 16, 152, 140, 36, UiKit.TextMain);
             waveBar = UiKit.Slider(sc, "WaveBar", 158, 152, 650, 36, 0.15f, 1.5f, OnWaveChanged);
@@ -1412,8 +1417,31 @@ namespace SpatialTheater
 
         void OnFollowToggleValue(bool v)
         {
+            if (v && placer != null && placer.Active) placer.Exit();
             if (engine != null) engine.SetFollowCamera(v);
             RefreshFollowUI();
+        }
+
+        void OnPlaceClicked()
+        {
+            if (placer != null) placer.Toggle();
+        }
+
+        public void SetPlacementUI(bool on)
+        {
+            if (placeBtnText != null) placeBtnText.text = on ? "摆位中… P 退出" : "摆位模式  P";
+        }
+
+        public void RefreshPlacementUI()
+        {
+            SetPlacementUI(placer != null && placer.Active);
+        }
+
+        public bool BrowserOpen { get { return browserOpen; } }
+
+        public void ShowPlacementHint(string s)
+        {
+            if (hintText2 != null) hintText2.text = string.IsNullOrEmpty(s) ? HintKeys2 : s;
         }
 
         static bool IsWindowedNow
@@ -1524,6 +1552,7 @@ namespace SpatialTheater
         void OnSceneModeClicked()
         {
             if (controller == null || controller.oceanScene == null) return;
+            if (placer != null && placer.Active) placer.Exit();
             string next = NextSceneMode(controller.oceanScene.sceneMode);
             controller.oceanScene.SetScene(next);
             RefreshSceneModeUI();
@@ -1537,7 +1566,7 @@ namespace SpatialTheater
             sceneBtnText.text = SceneModeLabel(mode);
         }
 
-        void RefreshFollowUI()
+        public void RefreshFollowUI()
         {
             bool on = SettingsStore.Current.speakerFollowCamera;
             if (followToggle != null) followToggle.SetOn(on, false);
@@ -1589,7 +1618,6 @@ namespace SpatialTheater
             }
         }
 
-        public bool BrowserOpen { get { return browserOpen; } }
         public Vector3 PanelPosition { get { return mixerCanvas != null ? mixerCanvas.transform.position : Vector3.zero; } }
         public bool PanelSummoned { get { return summoned; } }
 
@@ -1973,6 +2001,7 @@ namespace SpatialTheater
             RefreshBassUI();
             RefreshAllChUI();
             RefreshOutputUI();
+            RefreshPlacementUI();
             bool spkv = SettingsStore.Current.speakerVisible;
             if (spkToggle != null && spkToggle.on != spkv) spkToggle.SetOn(spkv, false);
             if (spkLabel != null) spkLabel.color = spkv ? UiKit.TextMain : UiKit.TextDim;
@@ -2024,12 +2053,14 @@ namespace SpatialTheater
                 if (Input.GetKeyDown(KeyCode.Minus)) AdjustSelected(-1);
                 if (Input.GetKeyDown(KeyCode.Equals)) AdjustSelected(1);
                 if (Input.GetKeyDown(KeyCode.B)) { OnBassToggle(); }
+                // P handled below (placement mode toggle + UI refresh)
                 if (Input.GetKeyDown(KeyCode.Q)) AdjustEq(-1f);
                 if (Input.GetKeyDown(KeyCode.E)) AdjustEq(1f);
                 if (Input.GetKeyDown(KeyCode.Z)) AdjustRange(-0.05f);
                 if (Input.GetKeyDown(KeyCode.X)) AdjustRange(0.05f);
                 if (Input.GetKeyDown(KeyCode.Tab)) SummonPanel();
                 if (Input.GetKeyDown(KeyCode.C)) ToggleSpeakerVisual();
+                if (Input.GetKeyDown(KeyCode.P)) { if (placer != null) placer.Toggle(); RefreshPlacementUI(); }
                 if (Input.GetKeyDown(KeyCode.L)) ToggleLyrics();
                 if (Input.GetKeyDown(KeyCode.Escape) && controller != null && controller.busy) controller.CancelLoad();
                 if (Input.GetKeyDown(KeyCode.M)) ToggleMasterMute();

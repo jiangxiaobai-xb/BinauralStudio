@@ -779,10 +779,12 @@ namespace SpatialTheater
             return mode == "theater" || mode == "window" || mode == "ocean";
         }
 
-        public void SetScene(string mode)
+        public void SetScene(string mode, bool resetPlacement = true)
         {
             if (!IsValidScene(mode)) mode = "theater";
+            string prevMode = sceneMode;
             sceneMode = mode;
+            if (resetPlacement && prevMode != mode) SpeakerPlacement.ResetAll("scene:" + prevMode + "->" + mode);
             bool ocean = mode == "ocean";
             bool win = mode == "window";
             bool indoor = mode == "theater";

@@ -18,6 +18,9 @@ namespace SpatialTheater
         public string rawLayout;
         public string layout;      // normalized layout key
         public bool supported;
+        public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
+        public int ambiOrder;      // 1..3
+        public string ambiReason;
         public string title, artist, album;
         public string Meta { get { return string.Join(" · ", new System.Collections.Generic.List<string>(new[] { artist, title, album }).FindAll(x => !string.IsNullOrEmpty(x)).ToArray()); } }
     }
@@ -114,12 +117,48 @@ namespace SpatialTheater
                 return info;
             }
 
-            info.layout = ChannelLayout.Normalize(info.rawLayout, info.channels);
             if (res.format != null && res.format.tags != null)
             {
                 info.title = res.format.tags.title;
                 info.artist = res.format.tags.artist;
                 info.album = res.format.tags.album;
+            }
+
+            // ---- v39: AmbiX (ACN/SN3D) ambisonic detection ----
+            // 4ch: only when layout says ambisonic / unknown ("4 channels") or name/tag hints "ambi"
+            //      (a plain "4.0"/"quad" file is ordinary quad). 9ch/16ch: treat as HOA (no standard bed).
+            {
+                int order = info.channels == 4 ? 1 : (info.channels == 9 ? 2 : (info.channels == 16 ? 3 : 0));
+                if (order > 0)
+                {
+                    string rawL = ChannelLayout.NormalizeRaw(info.rawLayout);
+                    string fname = (System.IO.Path.GetFileNameWithoutExtension(info.path) ?? "").ToLowerInvariant();
+                    string hint = ((info.title ?? "") + " " + (info.album ?? "") + " " + fname).ToLowerInvariant();
+                    bool nameAmbi = hint.Contains("ambi");
+                    bool rawAmbi = rawL.Contains("ambi");
+                    bool rawUnknown = rawL.Length == 0 || rawL == "unknown" || rawL == (info.channels + "channels");
+                    string reason = null;
+                    if (rawAmbi) reason = "rawLayout=" + rawL;
+                    else if (nameAmbi) reason = "name/tag hint";
+                    else if (order >= 2 && (rawUnknown || !ChannelLayout.IsKnown(ChannelLayout.Normalize(rawL, info.channels)))) reason = "unknown layout, " + info.channels + "ch";
+                    if (reason != null)
+                    {
+                        info.ambisonic = true;
+                        info.ambiOrder = order;
+                        info.ambiReason = reason;
+                        info.layout = "ambix" + order;
+                        info.supported = true;
+                        UnityEngine.Debug.Log(string.Format("[ST][Ambi] detected AmbiX order={0} channels={1} rawLayout='{2}' reason={3} file={4}",
+                            order, info.channels, info.rawLayout, reason, System.IO.Path.GetFileName(info.path)));
+                    }
+                }
+            }
+
+            if (!info.ambisonic) info.layout = ChannelLayout.Normalize(info.rawLayout, info.channels);
+            if (info.ambisonic)
+            {
+                info.ok = true;
+                return info;
             }
             info.supported = ChannelLayout.IsKnown(info.layout);
             if (!info.supported)

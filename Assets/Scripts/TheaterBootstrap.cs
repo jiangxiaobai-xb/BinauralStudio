@@ -23,6 +23,8 @@ namespace SpatialTheater
         public ScreenSurface screen;
         public LyricsView lyrics;
         public OceanScene oceanScene;
+        bool placeTest, placeVerify, ambiTest;
+        public PlacementController placer;
 
         public bool busy;
         public string statusLine = "";
@@ -60,6 +62,7 @@ namespace SpatialTheater
         bool summonOnStart = false;
         float resumeTime = -1f;
         bool resumePlay = false;
+        bool enterPlaceOnLoad = false;
 
         void Awake()
         {
@@ -210,6 +213,15 @@ namespace SpatialTheater
             ui = uiGo.AddComponent<TheaterUI>();
             ui.Build(engine, this);
 
+            // ---- v39: speaker placement mode controller (P key / SPATIAL card button)
+            var pgo = new GameObject("PlacementController");
+            placer = pgo.AddComponent<PlacementController>();
+            placer.engine = engine;
+            placer.rig = desktopRig;
+            placer.ui = ui;
+            placer.cam = dcam;
+            ui.placer = placer;
+
             // ---- lyric page on the big screen
             var lvGo = new GameObject("LyricsView");
             lvGo.transform.SetParent(transform, false);
@@ -246,7 +258,11 @@ namespace SpatialTheater
                 if (a == "-sttest") { selfTest = true; continue; }
                 if (a == "-stsettest") { settingsTest = true; continue; }
                 if (a == "-stbasstest") { bassTest = true; continue; }
+                if (a == "-stplacetest") { placeTest = true; continue; }
+                if (a == "-place") { enterPlaceOnLoad = true; continue; }
                 if (a == "-noautoplay") { autoPlay = false; continue; }
+                if (a == "-stplaceverify") { placeVerify = true; continue; }
+                if (a == "-stambitest") { ambiTest = true; continue; }
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
@@ -301,7 +317,7 @@ namespace SpatialTheater
             {
                 string sm = SettingsStore.Current.sceneMode;
                 if (!OceanScene.IsValidScene(sm)) sm = "theater";
-                oceanScene.SetScene(sm);
+                oceanScene.SetScene(sm, false);
                 oceanScene.SetWaveAmp(SettingsStore.Current.waveHeight);
                 Debug.Log("[ST][Scene] start scene=" + sm);
             }
@@ -732,6 +748,7 @@ namespace SpatialTheater
 
         IEnumerator LoadRoutine(string path, bool runSelfTest)
         {
+            if (placer != null && placer.Active) placer.Exit();
             busy = true;
             cancelDecode = false;
             errorText = "";
@@ -760,6 +777,9 @@ namespace SpatialTheater
                 Path.GetFileName(path), info.codec, info.channels, info.rawLayout, info.layout,
                 info.sampleRate, info.duration, info.supported,
                 string.IsNullOrEmpty(info.error) ? "" : (" note=" + info.error)));
+            if (info.ambisonic)
+                Debug.Log(string.Format("[ST][Ambi] input detected: order={0} channels={1} reason={2} layoutRaw='{3}' -> AmbiX (ACN/SN3D)",
+                    info.ambiOrder, info.channels, info.ambiReason, info.rawLayout));
 
             // ---- decode (ffmpeg channelsplit -> raw PCM per channel) on a worker thread
             statusLine = "解码中…  (ESC 取消)";
@@ -769,7 +789,7 @@ namespace SpatialTheater
             Task dec = Task.Run(delegate
             {
                 dr = Decoder.Decode(info, delegate (float p) { dp = p; }, delegate { return cancelDecode; });
-                if (dr != null && dr.ok) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
+                if (dr != null && dr.ok && !info.ambisonic) measuredGainDb = Loudness.MeasureGainDb(dr.pcmPaths);
             });
             while (!dec.IsCompleted)
             {
@@ -809,54 +829,80 @@ namespace SpatialTheater
 
             // ---- wire up streamed voices (no full-file AudioClip in memory)
             statusLine = "准备流式播放…";
-            List<ChannelInfo> channels = ChannelLayout.BuildChannels(info.layout, info.channels);
-            string[] pcmPaths = dr.pcmPaths;
             lastPath = path;
-            if (SettingsStore.Current.forceAllChannels)
+            if (info.ambisonic)
             {
-                ChannelInfo[] ec; string[] ep;
-                AllChannelUpmix.Expand(channels, pcmPaths, dr.dir, out ec, out ep);
-                Debug.Log(string.Format("[ST][AllCh] forced full bed: {0}ch [{1}] -> {2}ch [{3}]",
-                    channels.Count, string.Join(" ", channels.ConvertAll(c => c.name).ToArray()),
-                    ec.Length, string.Join(" ", new List<ChannelInfo>(ec).ConvertAll(c => c.name).ToArray())));
-                channels = new List<ChannelInfo>(ec);
-                pcmPaths = ep;
+                // v39: AmbiX ambisonic -> one interleaved stream decoded by Steam Audio
+                engine.BuildAmbisonic(dr.pcmPaths[0], dr.totalSamples, info.channels, info.ambiOrder, Path.GetFileName(path));
+                engine.normGain = 1f;
+                engine.trackMeta = info.Meta ?? "";
+                engine.fileName = Path.GetFileName(path);
+                engine.ApplyAllVolumes();
+                ui.RebuildRows();
+                if (cliReverb >= 0f) engine.SetReverbMix(cliReverb);
+                ui.Select(0);
+                if (summonOnStart) ui.SummonPanel();
+                busy = false;
+                statusLine = "";
+                SettingsStore.Current.lastFile = path;
+                SettingsStore.Current.lastPosition = 0f;
+                SettingsStore.MarkDirty();
+                Debug.Log(string.Format(
+                    "[ST][Ambi] decode order={0} channels={1} frames={2} length={3:F2}s layout=ambix mode=SteamAudioAmbisonicSource spatialize=1 rotateWithCamera=1",
+                    info.ambiOrder, info.channels, dr.totalSamples, dr.totalSamples / 48000f));
+                Debug.Log(string.Format("[ST][Ready] layout=ambix channels={0} [AmbiX order {1}] clipLength={2:F2}s samples={3} streaming=1 spatializer={4}",
+                    info.channels, info.ambiOrder, engine.duration, dr.totalSamples, AudioSettings.GetSpatializerPluginName()));
             }
-            engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
-            bool ln = SettingsStore.Current.loudnessNormalize;
-            engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
-            engine.trackMeta = info.Meta ?? "";
-            Debug.Log(string.Format("[ST][Loud] rmsGain={0:+0.0;-0.0}dB norm={1} appliedGain={2:0.000} meta='{3}'",
-                measuredGainDb, ln, engine.normGain, engine.trackMeta));
-            for (int i = 0; i < engine.voices.Count; i++)
+            else
             {
-                RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
-            }
-            engine.fileName = Path.GetFileName(path);
-            engine.ApplyAllVolumes();
-            ui.RebuildRows();
-            if (cliRange > 0f)
-            {
-                engine.SetRangeScale(cliRange);
-            }
-            if (cliReverb >= 0f)
-            {
-                engine.SetReverbMix(cliReverb);
-            }
-            ui.Select(Mathf.Clamp(SettingsStore.Current.selectedChannel, 0, Mathf.Max(0, engine.voices.Count - 1)));
-            if (summonOnStart) ui.SummonPanel();
-            busy = false;
-            statusLine = "";
-            SettingsStore.Current.lastFile = path;
-            SettingsStore.Current.lastPosition = 0f;
-            SettingsStore.MarkDirty();
+                List<ChannelInfo> channels = ChannelLayout.BuildChannels(info.layout, info.channels);
+                string[] pcmPaths = dr.pcmPaths;
+                if (SettingsStore.Current.forceAllChannels)
+                {
+                    ChannelInfo[] ec; string[] ep;
+                    AllChannelUpmix.Expand(channels, pcmPaths, dr.dir, out ec, out ep);
+                    Debug.Log(string.Format("[ST][AllCh] forced full bed: {0}ch [{1}] -> {2}ch [{3}]",
+                        channels.Count, string.Join(" ", channels.ConvertAll(c => c.name).ToArray()),
+                        ec.Length, string.Join(" ", new List<ChannelInfo>(ec).ConvertAll(c => c.name).ToArray())));
+                    channels = new List<ChannelInfo>(ec);
+                    pcmPaths = ep;
+                }
+                engine.BuildVoices(channels.ToArray(), pcmPaths, dr.totalSamples);
+                bool ln = SettingsStore.Current.loudnessNormalize;
+                engine.normGain = ln ? Mathf.Pow(10f, measuredGainDb / 20f) : 1f;
+                engine.trackMeta = info.Meta ?? "";
+                Debug.Log(string.Format("[ST][Loud] rmsGain={0:+0.0;-0.0}dB norm={1} appliedGain={2:0.000} meta='{3}'",
+                    measuredGainDb, ln, engine.normGain, engine.trackMeta));
+                for (int i = 0; i < engine.voices.Count; i++)
+                {
+                    RoomBuilder.AddSpeakerVisual(engine.voices[i].go, engine.voices[i].info);
+                }
+                engine.fileName = Path.GetFileName(path);
+                engine.ApplyAllVolumes();
+                ui.RebuildRows();
+                if (cliRange > 0f)
+                {
+                    engine.SetRangeScale(cliRange);
+                }
+                if (cliReverb >= 0f)
+                {
+                    engine.SetReverbMix(cliReverb);
+                }
+                ui.Select(Mathf.Clamp(SettingsStore.Current.selectedChannel, 0, Mathf.Max(0, engine.voices.Count - 1)));
+                if (summonOnStart) ui.SummonPanel();
+                busy = false;
+                statusLine = "";
+                SettingsStore.Current.lastFile = path;
+                SettingsStore.Current.lastPosition = 0f;
+                SettingsStore.MarkDirty();
 
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < channels.Count; i++)
-                sb.Append(i).Append("=").Append(channels[i].name).Append(' ');
-            Debug.Log(string.Format("[ST][Ready] layout={0} channels={1} [{2}] clipLength={3:F2}s samples={4} streaming=1 spatializer={5}",
-                info.layout, channels.Count, sb.ToString().Trim(), engine.duration, dr.totalSamples,
-                AudioSettings.GetSpatializerPluginName()));
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < channels.Count; i++)
+                    sb.Append(i).Append("=").Append(channels[i].name).Append(' ');
+                Debug.Log(string.Format("[ST][Ready] layout={0} channels={1} [{2}] clipLength={3:F2}s samples={4} streaming=1 spatializer={5}",
+                    info.layout, channels.Count, sb.ToString().Trim(), engine.duration, dr.totalSamples,
+                    AudioSettings.GetSpatializerPluginName()));
+            }
 
             // ---- video screen / lyric page
             lyrics.SetTrack(path);
@@ -898,14 +944,83 @@ namespace SpatialTheater
             }
             else if (autoPlay) engine.Play();
             if (runSelfTest) StartCoroutine(SelfTestRoutine());
+            if (placeTest) StartCoroutine(PlacementTestRoutine());
+            if (placeVerify) StartCoroutine(PlacementVerifyRoutine());
+            if (ambiTest) StartCoroutine(AmbiTestRoutine());
             if (settingsTest) StartCoroutine(SettingsTestRoutine());
             if (bassTest) StartCoroutine(BassTestRoutine());
+            if (enterPlaceOnLoad) StartCoroutine(EnterPlacementSoon());
             if (!string.IsNullOrEmpty(pendingPath))
             {
                 string nx = pendingPath; pendingPath = null;
                 Debug.Log("[ST][Decode] executing queued load: " + nx);
                 StartCoroutine(LoadRoutine(nx, false));
             }
+        }
+
+        IEnumerator PlacementTestRoutine()
+        {
+            yield return new WaitForSeconds(2.5f);
+            Debug.Log(string.Format("[ST][Place][Test] begin speakers={0} state={1}", engine.voices.Count, engine.state));
+            if (placer == null || engine.voices.Count == 0)
+            {
+                Debug.LogWarning("[ST][Place][Test] skipped: no placement controller or speakers");
+                yield break;
+            }
+            bool entered = placer.Enter();
+            Debug.Log(string.Format("[ST][Place][Test] enter={0} active={1} cursor={2}", entered, placer.Active, Cursor.lockState));
+            yield return new WaitForSeconds(0.3f);
+            var v = engine.voices[0];
+            Vector3 basePos = v.info.position + new Vector3(0.55f, 0f, 0.35f);
+            engine.MoveSpeaker(0, basePos, false);
+            SpeakerPlacement.Save(v.info.name, v.info.position);
+            engine.MoveSpeaker(0, basePos, true);
+            SettingsStore.Save(true);
+            Debug.Log(string.Format("[ST][Place][Test] simulated drag ch0 {0} base=({1:F2},{2:F2},{3:F2}) world=({4:F2},{5:F2},{6:F2}) autoDelay={7:F2}ms saved={8}",
+                v.info.name, basePos.x, basePos.y, basePos.z, v.scaledPos.x, v.scaledPos.y, v.scaledPos.z,
+                v.autoDelayMs, SettingsStore.Current.channelPosNames.Length));
+            yield return new WaitForSeconds(0.3f);
+            placer.Exit();
+            Debug.Log(string.Format("[ST][Place][Test] end active={0} cursor={1} savedOverrides={2}",
+                placer.Active, Cursor.lockState, SettingsStore.Current.channelPosNames.Length));
+        }
+
+        IEnumerator PlacementVerifyRoutine()
+        {
+            yield return new WaitForSeconds(2.5f);
+            if (engine.voices.Count == 0)
+            {
+                Debug.LogWarning("[ST][Place][Verify] skipped: no speakers");
+                yield break;
+            }
+            var v = engine.voices[0];
+            Vector3 saved;
+            bool has = SpeakerPlacement.TryGet(v.info.name, out saved);
+            bool match = has && Vector3.Distance(saved, v.info.position) < 0.01f;
+            Debug.Log(string.Format("[ST][Place][Verify] ch0 {0} loaded=({1:F2},{2:F2},{3:F2}) saved=({4:F2},{5:F2},{6:F2}) hasSaved={7} restoreOk={8} overrides={9}",
+                v.info.name, v.info.position.x, v.info.position.y, v.info.position.z,
+                saved.x, saved.y, saved.z, has ? "1" : "0", match ? "1" : "0",
+                SettingsStore.Current.channelPosNames.Length));
+        }
+
+        IEnumerator AmbiTestRoutine()
+        {
+            yield return new WaitForSeconds(2.5f);
+            float rms1 = engine.ambiPcm != null ? engine.ambiPcm.LastBlockRms : -1f;
+            float yaw0 = desktopRig != null ? desktopRig.yaw : 0f;
+            Debug.Log(string.Format("[ST][Ambi][Test] begin ambisonic={0} order={1} ch={2} state={3} time={4:F2} rms={5:F3} yaw={6:F1}",
+                engine.ambisonicMode, engine.ambiOrder, engine.ambiChannels, engine.state, engine.CurrentTime, rms1, yaw0));
+            if (desktopRig != null) desktopRig.TurnStep(35f, 0f);
+            yield return new WaitForSeconds(1.0f);
+            float rms2 = engine.ambiPcm != null ? engine.ambiPcm.LastBlockRms : -1f;
+            Debug.Log(string.Format("[ST][Ambi][Test] after camera yaw={0:F1} sourcePos={1} rms={2:F3} time={3:F2} state={4} ambiSrcPos={5}",
+                desktopRig != null ? desktopRig.yaw : 0f,
+                desktopRig != null ? desktopRig.cam.transform.position.ToString("F2") : "n/a",
+                rms2, engine.CurrentTime, engine.state,
+                engine.ambiGo != null ? engine.ambiGo.transform.position.ToString("F2") : "null"));
+            yield return new WaitForSeconds(0.5f);
+            Debug.Log(string.Format("[ST][Ambi][Test] end state={0} time={1:F2} volume={2:F3}",
+                engine.state, engine.CurrentTime, engine.ambiSrc != null ? engine.ambiSrc.volume : -1f));
         }
 
         IEnumerator SelfTestRoutine()
@@ -1162,6 +1277,12 @@ namespace SpatialTheater
                 StartCoroutine(LoadRoutine(path, false));
             }
             catch (Exception e) { Debug.LogError("[ST][Test] failed: " + e.Message); }
+        }
+
+        IEnumerator EnterPlacementSoon()
+        {
+            yield return new WaitForSeconds(1.0f);
+            if (placer != null) placer.Enter();
         }
 
         void OnApplicationQuit()

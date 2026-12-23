@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 8;
+        public int version = 9;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -82,6 +82,12 @@ namespace SpatialTheater
         public float presetPosX = 2.45f, presetPosY = 0.80f, presetPosZ = 1.85f;
         public TunePreset[] tunePresets = new TunePreset[3];
         public CameraPreset[] camPresets = new CameraPreset[3];
+        // v39: per-speaker world positions (base = layout position, before rangeScale).
+        // Parallel arrays keyed by channel name; missing channel -> ChannelLayout default.
+        public string[] channelPosNames = new string[0];
+        public float[] channelPosX = new float[0];
+        public float[] channelPosY = new float[0];
+        public float[] channelPosZ = new float[0];
     }
 
     public static class SettingsStore
@@ -181,7 +187,37 @@ namespace SpatialTheater
                 for (int i = 0; i < 3; i++) if (cp[i] == null) cp[i] = new CameraPreset();
                 d.camPresets = cp;
             }
-            d.version = 8;
+            // v9: speaker placement arrays (missing in older files -> no overrides)
+            if (d.channelPosNames == null) d.channelPosNames = new string[0];
+            if (d.channelPosX == null) d.channelPosX = new float[0];
+            if (d.channelPosY == null) d.channelPosY = new float[0];
+            if (d.channelPosZ == null) d.channelPosZ = new float[0];
+            {
+                int np = Mathf.Min(Mathf.Min(d.channelPosNames.Length, d.channelPosX.Length),
+                                   Mathf.Min(d.channelPosY.Length, d.channelPosZ.Length));
+                if (np != d.channelPosNames.Length)
+                {
+                    var nn = new string[np];
+                    var nx = new float[np]; var ny = new float[np]; var nz = new float[np];
+                    for (int i = 0; i < np; i++)
+                    {
+                        nn[i] = d.channelPosNames[i];
+                        nx[i] = d.channelPosX[i]; ny[i] = d.channelPosY[i]; nz[i] = d.channelPosZ[i];
+                    }
+                    d.channelPosNames = nn; d.channelPosX = nx; d.channelPosY = ny; d.channelPosZ = nz;
+                }
+                for (int i = 0; i < np; i++)
+                {
+                    if (string.IsNullOrEmpty(d.channelPosNames[i])) d.channelPosNames[i] = "?";
+                    if (float.IsNaN(d.channelPosX[i]) || float.IsInfinity(d.channelPosX[i])) d.channelPosX[i] = 0f;
+                    if (float.IsNaN(d.channelPosY[i]) || float.IsInfinity(d.channelPosY[i])) d.channelPosY[i] = 1.2f;
+                    if (float.IsNaN(d.channelPosZ[i]) || float.IsInfinity(d.channelPosZ[i])) d.channelPosZ[i] = 0f;
+                    d.channelPosX[i] = Mathf.Clamp(d.channelPosX[i], -4.2f, 4.2f);
+                    d.channelPosY[i] = Mathf.Clamp(d.channelPosY[i], 0.25f, 3.4f);
+                    d.channelPosZ[i] = Mathf.Clamp(d.channelPosZ[i], -4.15f, 2.75f);
+                }
+            }
+            d.version = 9;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
@@ -295,6 +331,7 @@ namespace SpatialTheater
             sb.Append(" scene=").Append(string.IsNullOrEmpty(d.sceneMode) ? "theater" : d.sceneMode);
             sb.Append(" wave=").Append(d.waveHeight.ToString("0.00"));
             sb.Append(" lastFile=").Append(string.IsNullOrEmpty(d.lastFile) ? "(none)" : d.lastFile);
+            sb.Append(" speakerPos=").Append(d.channelPosNames != null ? d.channelPosNames.Length : 0);
             return sb.ToString();
         }
 

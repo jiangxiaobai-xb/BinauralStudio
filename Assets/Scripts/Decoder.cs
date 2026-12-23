@@ -128,6 +128,8 @@ namespace SpatialTheater
         /// <summary>Blocking decode (ffmpeg channelsplit -> raw f32le per channel). onProgress receives 0..1.</summary>
         public static DecodeResult Decode(MediaInfo info, Action<float> onProgress, Func<bool> shouldCancel)
         {
+            if (info != null && info.ambisonic)
+                return DecodeAmbisonic(info, onProgress, shouldCancel);
             var result = new DecodeResult();
             string dir;
             string[] cached;
@@ -258,6 +260,111 @@ namespace SpatialTheater
             result.dir = dir;
             result.pcmPaths = paths;
             result.totalSamples = totalSamples;
+            CleanupCache(dir);
+            if (onProgress != null) onProgress(1f);
+            return result;
+        }
+
+        /// <summary>v39: decode AmbiX (4/9/16 ch, ACN/SN3D) to a single interleaved 48k f32le PCM
+        /// file (no channelsplit) for Steam Audio's ambisonic decoder.</summary>
+        static DecodeResult DecodeAmbisonic(MediaInfo info, Action<float> onProgress, Func<bool> shouldCancel)
+        {
+            var result = new DecodeResult();
+            int nCh = info.channels;
+            string dir = Path.Combine(CacheRoot, HashFor(info));
+            string pcmPath = Path.Combine(dir, "ambi.pcm");
+            string stamp = Path.Combine(dir, "cache.txt");
+            if (File.Exists(stamp) && File.Exists(pcmPath))
+            {
+                try
+                {
+                    string[] p = File.ReadAllText(stamp).Trim().Split('|');
+                    int ch, n;
+                    if (p.Length >= 4 && p[0] == "ambi" && p[1] == info.layout &&
+                        int.TryParse(p[2], out ch) && ch == nCh &&
+                        int.TryParse(p[3], out n) && n > 0 &&
+                        new FileInfo(pcmPath).Length == (long)n * nCh * 4L)
+                    {
+                        result.ok = true; result.dir = dir;
+                        result.pcmPaths = new[] { pcmPath };
+                        result.totalSamples = n; result.fromCache = true;
+                        TouchCache(dir);
+                        if (onProgress != null) onProgress(1f);
+                        return result;
+                    }
+                }
+                catch { }
+            }
+            if (!File.Exists(MediaProbe.FfmpegExe))
+            {
+                result.error = "缺少 " + MediaProbe.FfmpegExe;
+                return result;
+            }
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.CreateDirectory(dir);
+            }
+            catch (Exception e)
+            {
+                result.error = "无法创建缓存目录: " + e.Message;
+                return result;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("-hide_banner -v error -nostats -y -progress pipe:1 -vn -sn -dn ");
+            sb.Append("-i ").Append(MediaProbe.Quote(info.path)).Append(" ");
+            sb.Append("-map 0:a:0 -ar ").Append(SampleRate).Append(" -c:a pcm_f32le -f f32le ");
+            sb.Append(MediaProbe.Quote(pcmPath));
+
+            double duration = info.duration;
+            long lastReport = 0;
+            string stdout, stderr;
+            bool canceled;
+            int code = MediaProbe.Run(MediaProbe.FfmpegExe, sb.ToString(), 7200000, line =>
+            {
+                float pr = -1f;
+                int eq = line.IndexOf('=');
+                if (eq > 0 && duration > 0.01)
+                {
+                    string k = line.Substring(0, eq).Trim();
+                    string v = line.Substring(eq + 1).Trim();
+                    long us;
+                    if ((k == "out_time_us" || k == "out_time_ms") && long.TryParse(v, out us) && us >= 0)
+                        pr = (float)Math.Min(1.0, us / 1e6 / duration);
+                    else if (k == "progress" && v == "end") pr = 1f;
+                }
+                if (pr >= 0f && onProgress != null)
+                {
+                    long now = Environment.TickCount;
+                    if (now - lastReport > 120 || pr >= 1f) { lastReport = now; onProgress(pr); }
+                }
+            }, out stdout, out stderr, shouldCancel, out canceled);
+
+            if (canceled)
+            {
+                result.canceled = true; result.error = "已取消";
+                TryDeleteDir(dir);
+                return result;
+            }
+            if (code != 0)
+            {
+                result.error = "ffmpeg AmbiX 解码失败(" + code + "): " + Trim(stderr, 600);
+                TryDeleteDir(dir);
+                return result;
+            }
+            long len = File.Exists(pcmPath) ? new FileInfo(pcmPath).Length : 0;
+            if (len < 4L * nCh || (len % (4L * nCh)) != 0)
+            {
+                result.error = "AmbiX 解码输出为空或长度异常: " + len;
+                TryDeleteDir(dir);
+                return result;
+            }
+            int frames = (int)(len / (4L * nCh));
+            try { File.WriteAllText(stamp, "ambi|" + info.layout + "|" + nCh + "|" + frames); } catch { }
+            result.ok = true; result.dir = dir;
+            result.pcmPaths = new[] { pcmPath };
+            result.totalSamples = frames;
             CleanupCache(dir);
             if (onProgress != null) onProgress(1f);
             return result;

@@ -206,8 +206,10 @@ namespace SpatialTheater
             if (toListener.sqrMagnitude > 0.001f)
                 visGo.transform.rotation = Quaternion.LookRotation(toListener.normalized, Vector3.up);
             box.GetComponent<Renderer>().sharedMaterial = mats.speaker;
-            var col = box.GetComponent<Collider>();
-            if (col != null) Object.Destroy(col);
+            // keep a (slightly enlarged) collider on the box so placement mode can raycast/drag it
+            var col = box.GetComponent<BoxCollider>();
+            if (col == null) col = box.AddComponent<BoxCollider>();
+            if (col != null) col.size = new Vector3(1.5f, 1.3f, 2.4f);
 
             // small "driver" dot on the front face for readability
             var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);
