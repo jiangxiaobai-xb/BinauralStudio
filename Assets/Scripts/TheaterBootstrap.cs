@@ -35,6 +35,7 @@ namespace SpatialTheater
         public string lastPath = "";
         // ---- v40: probe result + selected audio stream
         public MediaInfo currentInfo;
+        public string dvNotice = "";
         public int audioTrack = 0;
         // ---- v37: playlist / transport / A-B / sleep
         public List<string> playlist = new List<string>();
@@ -811,6 +812,11 @@ namespace SpatialTheater
 
             // ---- v40: pick the audio stream (per-file remembered choice, else probe's best default)
             currentInfo = info;
+            dvNotice = (info.dolbyVision && info.dvProfile == 5)
+                ? "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本"
+                : "";
+            if (info.dolbyVision)
+                Debug.Log(string.Format("[ST][Hint] Dolby Vision profile={0} (no DV colour processing -> colours may be off)", info.dvProfile));
             {
                 int sel = info.audioStreamIndex;
                 SettingsData st = SettingsStore.Current;
@@ -914,10 +920,14 @@ namespace SpatialTheater
                 while (!pinit.IsCompleted) yield return null;
                 if (ps != null)
                 {
+                    // v41.2: pre-buffer the first two 15 s segments so playback does not stutter
+                    // while the background worker catches up with the following segments.
+                    long pre2 = ps.totalSamples > PcmStore.SegSamples ? (long)PcmStore.SegSamples : 0;
                     ps.Ensure(0);
-                    while (!ps.ReadyAt(0) && string.IsNullOrEmpty(ps.error) && !cancelDecode)
+                    if (pre2 > 0) ps.Ensure(pre2);
+                    while ((!ps.ReadyAt(0) || (pre2 > 0 && !ps.ReadyAt(pre2))) && string.IsNullOrEmpty(ps.error) && !cancelDecode)
                     {
-                        statusLine = "解码开头…";
+                        statusLine = "缓冲开头…";
                         yield return null;
                     }
                 }
@@ -1121,12 +1131,12 @@ namespace SpatialTheater
             {
                 float rt = Mathf.Min(resumeTime, Mathf.Max(0f, engine.duration - 0.2f));
                 engine.SeekTo(rt);
-                if (resumePlay) engine.Play();
+                if (resumePlay) StartPlayWhenVideoPrepared();
                 Debug.Log(string.Format("[ST][AllCh] reload resumed at {0:F2}s play={1}", rt, resumePlay));
                 resumeTime = -1f;
                 resumePlay = false;
             }
-            else if (autoPlay) engine.Play();
+            else if (autoPlay) StartPlayWhenVideoPrepared();
             if (runSelfTest) StartCoroutine(SelfTestRoutine());
             if (placeTest) StartCoroutine(PlacementTestRoutine());
             if (placeVerify) StartCoroutine(PlacementVerifyRoutine());
@@ -1143,6 +1153,24 @@ namespace SpatialTheater
                 Debug.Log("[ST][Decode] executing queued load: " + nx);
                 StartCoroutine(LoadRoutine(nx, false));
             }
+        }
+
+        void StartPlayWhenVideoPrepared()
+        {
+            if (screen != null && screen.video != null && currentInfo != null && currentInfo.hasVideo && !screen.video.IsPrepared)
+                StartCoroutine(PlayWhenVideoPrepared());
+            else
+                engine.Play();
+        }
+
+        IEnumerator PlayWhenVideoPrepared()
+        {
+            float t0 = Time.unscaledTime;
+            while (screen != null && screen.video != null && !screen.video.IsPrepared && !screen.video.Ended &&
+                   Time.unscaledTime - t0 < 6f)
+                yield return null;
+            engine.Play();
+            Debug.Log(string.Format("[ST][Audio] play after video prepared (+{0:F2}s)", Time.unscaledTime - t0));
         }
 
         IEnumerator PlacementTestRoutine()

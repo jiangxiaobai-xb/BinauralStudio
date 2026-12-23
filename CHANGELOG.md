@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.2 — Start-up buffering, wait for video, Dolby Vision notice
+- Progressive loading now pre-buffers the first two 15 s segments (30 s) before starting playback, avoiding the start-up stutter while later segments are still being decoded.
+- Audio playback waits until the VLC video output is prepared (max 6 s), so picture and sound start together (previously audio played immediately while VLC was still opening/seeking the file on a network share, which showed up as a large A/V delay).
+- ffprobe now reads Dolby Vision side data; for Dolby Vision Profile 5 sources (e.g. 飞驰人生3 4K DV) an on-screen notice is shown for 8 s: "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本" (+ `[ST][Hint] Dolby Vision profile=5` log).
+
 ## v41.1 — A/V sync controls + hold video while progressive audio waits
 - Experiments panel: new "音画同步 A/V SYNC (ms)" slider (-300..+1000 ms, persisted as `avVideoLeadMs` in settings v12). Positive values advance the video picture relative to the audio clock — use it to compensate VLC's 4K60 display latency (owner measured roughly 0.4-0.7 s on 飞驰人生3 DV 4K60).
 - When progressive audio is waiting for an undecoded segment (or finished/paused), the VLC video is now paused instead of running ahead, so resuming after a segment wait no longer leaves picture and sound out of sync.

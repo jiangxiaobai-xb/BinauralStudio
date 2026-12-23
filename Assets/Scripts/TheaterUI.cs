@@ -65,6 +65,7 @@ namespace SpatialTheater
         RectTransform mixRoot;
         RectTransform spatialCard, bassCard;
         Text fileText, timeText, stateText, hintText, hintText2, masterValText, statusBig, modeText;
+        string lastDvKey; float dvNoticeUntil;
         Text chTitle, chCount;
         RectTransform progressFill;
         UiSlider masterBar;
@@ -2373,12 +2374,18 @@ namespace SpatialTheater
                 }
             }
 
-            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText)));
+            string dvKey = (controller != null && controller.currentInfo != null && controller.currentInfo.dolbyVision && controller.currentInfo.dvProfile == 5)
+                ? (controller.currentInfo.path ?? "dv5") : null;
+            if (dvKey != lastDvKey) { lastDvKey = dvKey; dvNoticeUntil = dvKey != null ? Time.unscaledTime + 8f : 0f; }
+            bool dvShow = dvKey != null && Time.unscaledTime < dvNoticeUntil && controller != null && !controller.busy && string.IsNullOrEmpty(controller.errorText);
+            bool bigOn = (controller != null && (controller.busy || !string.IsNullOrEmpty(controller.errorText))) || dvShow;
             statusBig.gameObject.SetActive(bigOn);
             if (bigOn)
             {
-                if (!string.IsNullOrEmpty(controller.errorText)) statusBig.text = controller.errorText;
-                else statusBig.text = controller.statusLine;
+                if (controller != null && !string.IsNullOrEmpty(controller.errorText)) statusBig.text = controller.errorText;
+                else if (controller != null && controller.busy) statusBig.text = controller.statusLine;
+                else statusBig.text = "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本";
+                statusBig.fontSize = controller != null && controller.busy ? 28 : (dvShow ? 22 : 28);
             }
 
             modeText.text = (ModeSwitcher.IsVR ? "模式: VR" : "模式: 桌面");

@@ -46,6 +46,8 @@ namespace SpatialTheater
         public bool ambisonic;     // v39: AmbiX ambisonic input (order 1..3 -> 4/9/16 channels)
         public int ambiOrder;      // 1..3
         public bool atmos;         // v40.9: selected audio stream carries Atmos objects
+        public bool dolbyVision;   // v41.2: video stream carries Dolby Vision metadata
+        public int dvProfile;      // Dolby Vision profile (5 = no HDR10/SDR fallback -> colours wrong in VLC)
         public AdmProgram adm;     // v40.8: ADM BWF object metadata (null for normal files)
         // ---- v40: video + all audio streams
         public bool hasVideo;
@@ -62,6 +64,7 @@ namespace SpatialTheater
     {
         [Serializable] class ProbeStreamTags { public string language, title; }
         [Serializable] class ProbeDisposition { public int attached_pic; }
+        [Serializable] class ProbeSideData { public string side_data_type; public int dv_profile; public int dv_bl_signal_compatibility_id; }
         [Serializable]
         class ProbeStream
         {
@@ -76,6 +79,7 @@ namespace SpatialTheater
             public int width, height;
             public ProbeStreamTags tags;
             public ProbeDisposition disposition;
+            public ProbeSideData[] side_data_list;
         }
 
         [Serializable] class ProbeTags { public string title, artist, album; }
@@ -115,7 +119,7 @@ namespace SpatialTheater
             }
 
             string args = "-v error " +
-                          "-show_entries stream=index,codec_type,codec_name,profile,channels,channel_layout,sample_rate,duration,width,height" +
+                          "-show_entries stream=index,codec_type,codec_name,profile,channels,channel_layout,sample_rate,duration,width,height:stream_side_data=side_data_type,dv_profile" +
                           ":stream_tags=language,title:stream_disposition=attached_pic:format=duration:format_tags=title,artist,album -of json " + Quote(filePath);
             string stdout, stderr;
             int code = Run(FfprobeExe, args, 30000, null, out stdout, out stderr);
@@ -150,6 +154,18 @@ namespace SpatialTheater
                         info.hasVideo = true;
                         info.videoWidth = ps.width;
                         info.videoHeight = ps.height;
+                        if (ps.side_data_list != null)
+                        {
+                            for (int k = 0; k < ps.side_data_list.Length; k++)
+                            {
+                                ProbeSideData sd = ps.side_data_list[k];
+                                if (sd != null && sd.dv_profile > 0)
+                                {
+                                    info.dolbyVision = true;
+                                    info.dvProfile = sd.dv_profile;
+                                }
+                            }
+                        }
                     }
                 }
                 else if (ct == "audio" || ct.Length == 0)
