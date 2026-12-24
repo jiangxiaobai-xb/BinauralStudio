@@ -4,6 +4,7 @@
 - DTS:X tracks (FFprobe profile `DTS-HD MA + DTS:X`) are detected and decoded through the open-source `harletty` CLI (bundled as a separate executable alongside FFmpeg/oadec): FFmpeg strips the DTS stream, harletty decodes it to DAMF (`.atmos` + CAF audio + metadata), and a new built-in converter projects the DAMF bed channels and object trajectories into ADM BWF so the existing ADM playback/export/UI pipeline handles 7.1.4 fixed heights and moving objects.
 - DTS:X exports are cached under `%TEMP%/SpatialTheater/dtsx/<hash>/adm.wav`; plain DTS / DTS-HD MA (non-spatial) keep the normal FFmpeg decode path.
 - Licensing: bundled `harletty.exe` v0.10.0 is GPL-3.0-or-later (with LGPL-2.1 dca); added LGPL-2.1 text, harletty notice files, `fetch-deps.ps1` download step, and updated source offer/third-party notices.
+- Scope note (technical limits of the current decode pipeline): DTS:X playback reproduces what the bitstream contains — fixed 7.1.4 layouts play as four static height channels (no moving objects), object-based tracks play with their trajectories; non-standard `dtsx`-tagged files (custom codec tag, not standard DTS) are not supported.
 
 
 ## v41.14 — Unified console with tab bar
