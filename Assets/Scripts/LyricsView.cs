@@ -105,6 +105,7 @@ namespace SpatialTheater
                 new Vector3(0f, RoomBuilder.ScreenCenterY, RoomBuilder.ScreenZ - 0.05f),
                 Quaternion.identity, 0.001f, pxW, pxH, transform);
             root = (RectTransform)canvas.transform;
+            canvas.sortingOrder = 0; // v41.21: keep the lyrics page below all control panels
             group = canvas.gameObject.AddComponent<CanvasGroup>();
             group.interactable = false;
             group.blocksRaycasts = false;

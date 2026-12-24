@@ -379,6 +379,7 @@ namespace SpatialTheater
 
             var canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 100; // v41.21: control panels always render on top of world canvases (lyrics page uses 0)
             var rt = (RectTransform)go.transform;
             rt.sizeDelta = new Vector2(width, height);
             rt.pivot = new Vector2(0.5f, 0.5f);

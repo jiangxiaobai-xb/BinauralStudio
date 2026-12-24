@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.21 — Control panels stay above the lyrics/subtitle screen
+- World-space canvases now have explicit sorting orders (control panels 100, lyrics page 0), so the control console no longer slips behind the lyrics/subtitle screen at certain viewing angles.
+
+
 ## v41.20 — Head micro-motion level is a multiplier
 - The 「微动 轻 / 标准 / 明显」 button now works as a multiplier on top of the strength slider (×0.5 / ×1 / ×2) instead of overwriting the slider value; the slider setting is preserved. Stored as `headMotionLevel` (settings version 18; existing installs default to 标准 ×1).
 
