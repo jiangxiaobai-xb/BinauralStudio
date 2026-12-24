@@ -16,6 +16,7 @@ namespace SpatialTheater
         public float pitch = 0f;
         public float yaw = 0f;
         public bool suspended = false;   // v39: placement mode freezes camera input (cursor used to drag speakers)
+        public bool inputDisabled = false; // v41.26: god view owns the camera; ignore all movement/look input
 
         float boundX, boundZMin, boundZMax;
         Vector3 lastMousePos;
@@ -88,8 +89,21 @@ namespace SpatialTheater
             }
         }
 
+        public void SetCursor(bool locked)
+        {
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
+            hadLockFocus = locked;
+            lastMousePos = Input.mousePosition;
+        }
+
         void Update()
         {
+            if (inputDisabled)
+            {
+                lastMousePos = Input.mousePosition;
+                return;
+            }
             if (suspended)
             {
                 // v40.1: placement mode keeps the cursor free for dragging, but still allows the

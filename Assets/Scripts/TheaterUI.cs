@@ -45,6 +45,7 @@ namespace SpatialTheater
         public AudioEngine engine;
         public TheaterBootstrap controller;
         public PlacementController placer;
+        public TimeOfDayController tod;   // v42: assigned by TheaterBootstrap right after creation
 
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
@@ -106,6 +107,12 @@ namespace SpatialTheater
         Text crossHzText, crossGearText;
         Image[] crossTicks;
         Canvas presetCanvas;
+        // ---- v42 time-of-day panel
+        Canvas todCanvas;
+        UiToggle todToggle, todFlowToggle;
+        UiSlider todHourBar, todDayBar;
+        Text todHourVal, todDayVal, todStateText, todInfoText;
+        float shownTodHour = -999f, shownTodDay = -999f;
         Canvas queueCanvas;
         readonly Text[] queueTexts = new Text[10];
         readonly Image[] queueRowBgs = new Image[10];
@@ -181,9 +188,9 @@ namespace SpatialTheater
         Text diagTitleText, diagHintText, diagSubText;
         RectTransform diagBarFill;
         // v41.14: unified console with tab bar
-        const int TabMix = 0, TabExp = 1, TabEqCross = 2, TabTransQueue = 3, TabPreset = 4, TabKeys = 5, TabCount = 6;
-        static readonly string[] TabNames = { "混音", "实验", "均衡 / 分频", "播放 / 队列", "预设", "按键" };
-        static readonly float[] TabWidths = { 112f, 112f, 150f, 150f, 112f, 112f };
+        const int TabMix = 0, TabExp = 1, TabEqCross = 2, TabTransQueue = 3, TabPreset = 4, TabTod = 5, TabKeys = 6, TabCount = 7;
+        static readonly string[] TabNames = { "混音", "实验", "均衡 / 分频", "播放 / 队列", "预设", "时间", "按键" };
+        static readonly float[] TabWidths = { 112f, 112f, 150f, 150f, 112f, 92f, 112f };
         Canvas navCanvas;
         readonly Image[] tabBtnImgs = new Image[TabCount];
         int activeTab = 0;
@@ -238,6 +245,7 @@ namespace SpatialTheater
             BuildTransportPanel();
             BuildQueuePanel();
             BuildPresetPanel();
+            BuildTodPanel();
             BuildExpPanel();
             BuildConsoleNav();
             ApplySavedPanelPose();
@@ -547,6 +555,7 @@ namespace SpatialTheater
                 SetCanvasActive(transportCanvas, t == TabTransQueue);
                 SetCanvasActive(queueCanvas, t == TabTransQueue);
                 SetCanvasActive(presetCanvas, t == TabPreset);
+                SetCanvasActive(todCanvas, t == TabTod);
                 if (keyOverlay != null)
                 {
                     bool kon = t == TabKeys;
@@ -555,6 +564,7 @@ namespace SpatialTheater
                 }
             }
             if (t == TabTransQueue) queueDirty = true;
+            if (t == TabTod) RefreshTodUI(true);
             for (int i = 0; i < TabCount; i++)
             {
                 if (tabBtnImgs[i] == null) continue;
@@ -588,7 +598,7 @@ namespace SpatialTheater
             // main mixer visual body is 1000x660 (canvas root is 940 tall to host key overlay)
             mixerCanvas.transform.SetPositionAndRotation(
                 consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -470f * 0.0016f, 0f), consoleRot);
-            Canvas[] subs = { expCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas };
+            Canvas[] subs = { expCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas, todCanvas };
             for (int i = 0; i < subs.Length; i++)
             {
                 if (subs[i] == null) continue;
@@ -907,6 +917,152 @@ namespace SpatialTheater
                 UiKit.Button(root, "CLoad" + i, "观影位 " + (i + 1), 12, x, 96, 84, 34, delegate { if (controller != null) controller.LoadCamPreset(k); });
                 UiKit.Button(root, "CSave" + i, "存 " + (i + 1), 12, x + 88f, 96, 48, 34, delegate { if (controller != null) controller.SaveCamPreset(k); });
             }
+        }
+
+        // ------------------------------------------------------------- v42: time-of-day tab
+
+        void BuildTodPanel()
+        {
+            const float W = 660f, H = 400f;
+            todCanvas = UiKit.WorldCanvas("TodCanvas", consoleAnchor, consoleRot, 0.0013f, W, H, transform);
+            var root = (RectTransform)todCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            AddDragHandle(root, todCanvas, W - 90f, 30f);
+            UiKit.Label(root, "Title", "时间天空  TIME OF DAY", 12, 16, 6, 300, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+            UiKit.Button(root, "TodClose", "返回", 12, W - 84, 2, 68, 28, OnTodCloseClicked);
+
+            var td = tod != null ? tod : (controller != null ? controller.tod : null);
+            bool en = td != null ? td.todEnabled : SettingsStore.Current.todEnabled;
+            float hr = td != null ? td.hour : SettingsStore.Current.todHour;
+            bool fl = td != null ? td.flow : SettingsStore.Current.todFlow;
+            float dm = td != null ? td.dayMinutes : SettingsStore.Current.todDayMinutes;
+
+            // ---- master switch
+            UiKit.Label(root, "OnLabel", "TOD 天空与光照", 14, 16, 44, 230, 34, UiKit.TextMain, TextAnchor.MiddleLeft);
+            todToggle = UiKit.Toggle(root, "TodToggle", 256, 46, en, OnTodToggle);
+            UiKit.Label(root, "OnHint", "影院场景保持原灯光", 12, 370, 44, 260, 34, UiKit.TextFaint, TextAnchor.MiddleRight);
+
+            // ---- hour slider
+            UiKit.Label(root, "HourLabel", "时刻  TIME", 13, 16, 92, 110, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            todHourBar = UiKit.Slider(root, "HourBar", 134, 92, 400, 34, 0f, 24f, OnTodHour);
+            todHourBar.SetValue(Mathf.Clamp(hr, 0f, 24f));
+            todHourVal = UiKit.Label(root, "HourVal", TimeOfDay.Clock(hr), 16, 544, 92, 100, 34, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            // ---- quick presets (dawn / noon / dusk / night)
+            UiKit.Label(root, "PresetLabel", "快捷  PRESET", 13, 16, 138, 110, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            UiKit.Button(root, "TodDawn", "黎明", 13, 134, 138, 84, 30, delegate { OnTodPreset(5.5f); });
+            UiKit.Button(root, "TodNoon", "正午", 13, 226, 138, 84, 30, delegate { OnTodPreset(12.5f); });
+            UiKit.Button(root, "TodDusk", "黄昏", 13, 318, 138, 84, 30, delegate { OnTodPreset(18.5f); });
+            UiKit.Button(root, "TodNight", "夜晚", 13, 410, 138, 84, 30, delegate { OnTodPreset(0f); });
+
+            // ---- time flow + day length
+            UiKit.Label(root, "FlowLabel", "时间流动  FLOW", 13, 16, 188, 160, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            todFlowToggle = UiKit.Toggle(root, "FlowToggle", 176, 190, fl, OnTodFlow);
+            UiKit.Label(root, "DayLabel", "一天时长", 13, 252, 188, 70, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            todDayBar = UiKit.Slider(root, "DayBar", 326, 188, 240, 34, 1f, 30f, OnTodDayMinutes);
+            todDayBar.SetValue(Mathf.Clamp(dm, 1f, 30f));
+            todDayVal = UiKit.Label(root, "DayVal", Mathf.RoundToInt(dm) + " 分钟", 14, 574, 188, 74, 34, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            // ---- state card
+            var card = UiKit.Rounded(root, "StateCard", 16, 232, W - 32, 82, 14, UiKit.CardBg);
+            todStateText = UiKit.Label(card.transform, "State", "", 14, 16, 10, W - 64, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            todInfoText = UiKit.Label(card.transform, "Info", "", 12, 16, 42, W - 64, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+
+            // ---- footer hint
+            UiKit.Label(root, "TodHint1", "自研天空：渐变天空 + 太阳盘/光晕 + 夜空星星 + 程序化云；联动方向光、环境光、雾与海面颜色（海洋 / 海景窗）。", 11, 16, 324, W - 32, 22, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "TodHint2", "命令行：-todoff 关闭 · -tod=18.5 指定时刻 · -todflow 启动时间流动；设置自动保存。", 11, 16, 348, W - 32, 22, UiKit.TextFaint, TextAnchor.MiddleLeft);
+
+            shownTodHour = -999f; shownTodDay = -999f;
+            RefreshTodUI(true);
+        }
+
+        void OnTodCloseClicked() { ShowTab(TabMix); }
+
+        TimeOfDayController Tod { get { return tod != null ? tod : (controller != null ? controller.tod : null); } }
+
+        void OnTodToggle(bool v)
+        {
+            var t = Tod;
+            if (t != null) t.SetEnabled(v);
+            else { SettingsStore.Current.todEnabled = v; SettingsStore.MarkDirty(); }
+            RefreshTodUI(true);
+            Debug.Log("[ST][UI] tod enabled=" + v);
+        }
+
+        void OnTodHour(float v)
+        {
+            var t = Tod;
+            if (t != null) t.SetHour(v);
+            else { SettingsStore.Current.todHour = TimeOfDay.WrapHour(v); SettingsStore.MarkDirty(); }
+            RefreshTodLabels();
+        }
+
+        void OnTodFlow(bool v)
+        {
+            var t = Tod;
+            if (t != null) t.SetFlow(v);
+            else { SettingsStore.Current.todFlow = v; SettingsStore.MarkDirty(); }
+            RefreshTodLabels();
+            Debug.Log("[ST][UI] tod flow=" + v);
+        }
+
+        void OnTodDayMinutes(float v)
+        {
+            var t = Tod;
+            if (t != null) t.SetDayMinutes(v);
+            else { SettingsStore.Current.todDayMinutes = v; SettingsStore.MarkDirty(); }
+            RefreshTodLabels();
+        }
+
+        void OnTodPreset(float h) { OnTodHour(h); }
+
+        void RefreshTodLabels()
+        {
+            var t = Tod;
+            bool en = t != null ? t.todEnabled : SettingsStore.Current.todEnabled;
+            float hr = t != null ? t.hour : SettingsStore.Current.todHour;
+            bool fl = t != null ? t.flow : SettingsStore.Current.todFlow;
+            float dm = t != null ? t.dayMinutes : SettingsStore.Current.todDayMinutes;
+            if (todHourVal != null) todHourVal.text = TimeOfDay.Clock(hr);
+            if (todDayVal != null) todDayVal.text = Mathf.RoundToInt(dm) + " 分钟";
+            if (todStateText != null)
+            {
+                if (t != null) todStateText.text = t.StatusLine();
+                else todStateText.text = (en ? TimeOfDay.NameOf(hr) + " " + TimeOfDay.Clock(hr) : "已关闭 · 使用默认日间外观");
+            }
+            if (todInfoText != null)
+            {
+                float speed = 24f / Mathf.Max(0.1f, dm * 60f);   // simulated hours per real second
+                string s = fl ? string.Format("时间流动中 · {0} 分钟 = 1 天（约 {1:0.0} 小时/秒）", Mathf.RoundToInt(dm), speed)
+                              : string.Format("时间静止 · 开启流动后 {0} 分钟走完 1 天", Mathf.RoundToInt(dm));
+                if (!en) s = "TOD 已关闭：恢复 v41 默认日间外观，时刻设置保留";
+                todInfoText.text = s;
+            }
+        }
+
+        void RefreshTodUI(bool force = false)
+        {
+            if (todCanvas == null || !todCanvas.gameObject.activeSelf) return;
+            var t = Tod;
+            bool en = t != null ? t.todEnabled : SettingsStore.Current.todEnabled;
+            float hr = t != null ? t.hour : SettingsStore.Current.todHour;
+            bool fl = t != null ? t.flow : SettingsStore.Current.todFlow;
+            float dm = t != null ? t.dayMinutes : SettingsStore.Current.todDayMinutes;
+            if (todToggle != null && (force || todToggle.on != en)) todToggle.SetOn(en, false);
+            if (todFlowToggle != null && (force || todFlowToggle.on != fl)) todFlowToggle.SetOn(fl, false);
+            if (todHourBar != null && (force || Mathf.Abs(hr - shownTodHour) > 0.005f))
+            {
+                shownTodHour = hr;
+                if (!todHourBar.dragging) todHourBar.SetValue(Mathf.Clamp(hr, 0f, 24f));
+            }
+            if (todDayBar != null && (force || Mathf.Abs(dm - shownTodDay) > 0.05f))
+            {
+                shownTodDay = dm;
+                if (!todDayBar.dragging) todDayBar.SetValue(Mathf.Clamp(dm, 1f, 30f));
+            }
+            if (todToggle != null) todToggle.dimmed = false;
+            RefreshTodLabels();
         }
 
         void BuildExpPanel()
@@ -1434,7 +1590,7 @@ namespace SpatialTheater
                     KeyBindings.NameOf("prevCh"), KeyBindings.NameOf("nextCh"),
                     KeyBindings.NameOf("chDown"), KeyBindings.NameOf("chUp"), KeyBindings.NameOf("masterMute"));
             if (hintText2 != null)
-                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · 顶部标签页切换混音/实验/均衡/分频/播放/队列/预设/按键",
+                hintText2.text = string.Format("{0} 隐藏面板 · {1} 摆位({2}=三轴) · {3}/{4} 距离感 · {5}/{6} EQ ±1dB · 1-8 静音 · {7} 打开文件 · {8} 桌面/VR · 顶部标签页切换混音/实验/均衡/分频/播放/队列/预设/时间/按键",
                     KeyBindings.NameOf("hide"), KeyBindings.NameOf("place"), KeyBindings.NameOf("gizmo"),
                     KeyBindings.NameOf("rangeDown"), KeyBindings.NameOf("rangeUp"),
                     KeyBindings.NameOf("eqDown"), KeyBindings.NameOf("eqUp"),
@@ -1464,6 +1620,7 @@ namespace SpatialTheater
                 SetCanvasActive(transportCanvas, false);
                 SetCanvasActive(queueCanvas, false);
                 SetCanvasActive(presetCanvas, false);
+                SetCanvasActive(todCanvas, false);
                 if (keyOverlay != null) keyOverlay.gameObject.SetActive(false);
                 if (navCanvas != null) navCanvas.gameObject.SetActive(false);
                 captureAction = null;
@@ -2521,6 +2678,7 @@ namespace SpatialTheater
                 SetCanvasActive(transportCanvas, false);
                 SetCanvasActive(queueCanvas, false);
                 SetCanvasActive(presetCanvas, false);
+                SetCanvasActive(todCanvas, false);
                 if (navCanvas != null) navCanvas.gameObject.SetActive(false);
             }
             else
@@ -2980,6 +3138,7 @@ namespace SpatialTheater
                 lineUiNext = Time.unscaledTime + 0.25f;
                 RefreshLineInputUi();
             }
+            if (todCanvas != null && todCanvas.gameObject.activeSelf) RefreshTodUI();
             if (toastOverlay != null)
             {
                 bool exporting = controller != null && controller.admExporting;

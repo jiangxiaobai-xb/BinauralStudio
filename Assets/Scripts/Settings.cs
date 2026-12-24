@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 18;
+        public int version = 19;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -76,6 +76,11 @@ namespace SpatialTheater
         public string screenMode = "full";     // "full" | "window"
         public string sceneMode = "theater";   // "theater" | "window" (glass facade + ocean) | "ocean" (open platform)
         public float waveHeight = 0.31f;        // ocean wave height multiplier 0.15..1.5
+        // v42: time-of-day sky / lighting
+        public bool todEnabled = true;          // master switch for the TOD sky + lighting
+        public float todHour = 12.5f;           // 0..24 h
+        public bool todFlow = false;            // animate time automatically
+        public float todDayMinutes = 6f;        // real minutes for a full 24 h day when flowing
         public int windowWidth = 1920;
         public int windowHeight = 1080;
         public int selectedChannel = 0;
@@ -301,7 +306,12 @@ namespace SpatialTheater
             d.headMotionStrength = Mathf.Clamp(d.headMotionStrength, 0f, 1f);
             if (d.version < 18) d.headMotionLevel = 1;
             d.headMotionLevel = Mathf.Clamp(d.headMotionLevel, 0, 2);
-            d.version = 18;
+            if (d.version < 19) { d.todEnabled = true; d.todHour = 12.5f; d.todFlow = false; d.todDayMinutes = 6f; }
+            if (float.IsNaN(d.todHour) || float.IsInfinity(d.todHour)) d.todHour = 12.5f;
+            d.todHour = TimeOfDay.WrapHour(d.todHour);
+            if (float.IsNaN(d.todDayMinutes) || float.IsInfinity(d.todDayMinutes)) d.todDayMinutes = 6f;
+            d.todDayMinutes = Mathf.Clamp(d.todDayMinutes, 1f, 60f);
+            d.version = 19;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
@@ -420,6 +430,8 @@ namespace SpatialTheater
             sb.Append(" screenMode=").Append(d.screenMode).Append(' ').Append(d.windowWidth).Append('x').Append(d.windowHeight);
             sb.Append(" scene=").Append(string.IsNullOrEmpty(d.sceneMode) ? "theater" : d.sceneMode);
             sb.Append(" wave=").Append(d.waveHeight.ToString("0.00"));
+            sb.Append(" tod=").Append(d.todEnabled ? TimeOfDay.Clock(d.todHour) : "off")
+              .Append(d.todFlow ? "+flow(" + d.todDayMinutes.ToString("0.0") + "min/d)" : "+static");
             sb.Append(" lastFile=").Append(string.IsNullOrEmpty(d.lastFile) ? "(none)" : d.lastFile);
             sb.Append(" speakerPos=").Append(d.channelPosNames != null ? d.channelPosNames.Length : 0);
             return sb.ToString();

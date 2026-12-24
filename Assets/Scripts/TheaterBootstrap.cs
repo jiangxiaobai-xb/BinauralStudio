@@ -19,11 +19,13 @@ namespace SpatialTheater
         bool webTest;
         public TheaterUI ui;
         public DesktopRig desktopRig;
+        public GodView godView;
         public XRRig xrRig;
         public ModeSwitcher switcher;
         public ScreenSurface screen;
         public LyricsView lyrics;
         public OceanScene oceanScene;
+        public TimeOfDayController tod;
         bool placeTest, placeVerify, ambiTest, trackTest, progSeekTest, vidSnapTest;
         public PlacementController placer;
 
@@ -188,7 +190,7 @@ namespace SpatialTheater
             SettingsStore.Current.rtHeight = rtHeight;
 
 
-            RoomBuilder.Build(transform);
+            var roomRoot = RoomBuilder.Build(transform);
 
             screen = new GameObject("ScreenSurface").AddComponent<ScreenSurface>();
             screen.transform.SetParent(transform, false);
@@ -210,6 +212,9 @@ namespace SpatialTheater
             try { dheadGo.AddComponent<SteamAudio.SteamAudioListener>(); } catch { }
             desktopRig = drGo.AddComponent<DesktopRig>();
             desktopRig.Build(dcam);
+            var gvGo = new GameObject("GodView");
+            godView = gvGo.AddComponent<GodView>();
+            godView.Build(desktopRig, roomRoot);
 
             // ---- XR rig
             var xrGo = new GameObject("XRRig");
@@ -269,6 +274,9 @@ namespace SpatialTheater
 
             // ---- optional seaside platform environment (FFT ocean)
             oceanScene = OceanScene.Create(transform);
+            // ---- v42: time-of-day sky / lighting (driven from the settings + the TOD tab)
+            tod = TimeOfDayController.Create(transform, oceanScene);
+            ui.tod = tod;
 
             string spatializer = "?";
             try { spatializer = AudioSettings.GetSpatializerPluginName(); } catch { }
@@ -305,6 +313,15 @@ namespace SpatialTheater
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
+                if (a == "-todoff") { if (tod != null) tod.SetEnabled(false); continue; }
+                if (a.StartsWith("-tod="))
+                {
+                    float th;
+                    if (tod != null && float.TryParse(a.Substring(5), System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out th)) tod.SetHour(th);
+                    continue;
+                }
+                if (a == "-todflow") { if (tod != null) tod.SetFlow(true); continue; }
                 if (a.StartsWith("-")) continue;
                 if (file == null) file = a;
             }

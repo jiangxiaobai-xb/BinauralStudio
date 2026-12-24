@@ -25,6 +25,7 @@ Windows / VR spatial-audio renderer & processor built with Unity 2022.3: multich
 - Video via embedded **LibVLC 4 / vlc-unity** (mp4, mkv, ts, m2ts, HEVC, D3D11VA hardware decode; automatic fallback to Unity VideoPlayer) with **multi audio track** switching in the transport panel.
 - **Speaker placement mode**: drag speakers in 3D, fine 3-axis + yaw gizmo, positions/rotations persisted with automatic distance-delay recalculation; an experimental **source directivity** mode (speaker orientation affects sound via Steam Audio).
 - **AmbiX** (Ambisonics) file detection & decoding into a Steam Audio ambisonic source (1st-order effective; higher orders truncated).
+- **Time-of-day sky (v42)**: a new 「时间」 tab drives a procedural day/night sky (gradient sky, sun disc, stars, clouds) with matching sun light, ambient, fog and ocean colours for the window / ocean scenes; static hour or automatic time flow (1–30 real minutes per day).
 - Remappable keyboard shortcuts (33 actions, saved to `keybindings.cfg`), Apple-style UI with eased micro-animations.
 - Desktop (mouse-look) and VR modes.
 

@@ -76,7 +76,9 @@ namespace SpatialTheater
             roomRoot = transform.parent != null ? transform.parent.Find("Room") : null;
             cs = Resources.Load<ComputeShader>("OceanFFT");
             Shader oceanShader = Resources.Load<Shader>("Ocean");
-            Shader skyShader = Resources.Load<Shader>("OceanSky");
+            // v42: prefer the procedural TOD sky when present, fall back to the legacy OceanSky
+            Shader skyShader = Resources.Load<Shader>("TodSky");
+            if (skyShader == null) skyShader = Resources.Load<Shader>("OceanSky");
             if (cs == null || oceanShader == null || skyShader == null)
             {
                 Debug.LogError("[ST][Ocean] missing compute/shader resource (cs=" + (cs != null) + ")");
@@ -771,6 +773,20 @@ namespace SpatialTheater
             SettingsStore.MarkDirty();
             Debug.Log(string.Format("[ST][Ocean] wave amp -> {0:0.00}", waveAmp));
         }
+
+        // ---- v42: read access for TimeOfDayController -------------------------------
+        public bool IsOutdoor { get { return isOcean || isWindow; } }
+        public Material SkyMaterial { get { return skyMat; } }
+        public Material OceanMaterial { get { return oceanMat; } }
+        public Light SunLight { get { return sun; } }
+        public static readonly Vector3 DefaultSunDir = new Vector3(-0.35f, 0.38f, 0.86f).normalized;
+        public static readonly Color DefaultSunColor = new Color(1f, 0.93f, 0.82f);
+        public const float DefaultSunIntensity = 1.25f;
+        public static readonly Color DefaultHorizon = new Color(0.62f, 0.74f, 0.86f);
+        public static readonly Color DefaultZenith = new Color(0.16f, 0.36f, 0.68f);
+        public static readonly Color DefaultDeep = new Color(0.010f, 0.050f, 0.075f);
+        public static readonly Color DefaultShallow = new Color(0.03f, 0.16f, 0.20f);
+        public const float DefaultFoamBias = 0.35f;
 
         // ------------------------------------------------------------------ toggle
 

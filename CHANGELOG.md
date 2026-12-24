@@ -1,5 +1,15 @@
 # Changelog
 
+## v42 — Lightweight time-of-day (sky / sun / ambient / fog / material interpolation)
+- New built-in time-of-day system for the outdoor scenes (**海景窗 / 海上平台**; the indoor theater keeps its own lighting). A single hour value 0–24 h is interpolated between four keyframes (夜晚 / 黎明 / 正午 / 黄昏) with a smoothstep.
+- New procedural sky shader `SpatialTheater/TodSky` (`Assets/Resources/TodSky.shader`, no third-party code): gradient sky, sun disc + glow, stars at night, procedural clouds, driven by shared global shader parameters so no per-material wiring is needed.
+- New **「时间」tab** in the console: master switch 「TOD 天空与光照」, 时刻 slider (0–24 h, shows the HH:MM clock), quick presets 黎明 / 正午 / 黄昏 / 夜晚, 「时间流动」toggle with a 「一天时长」 slider (1–30 分钟 = one full day), plus a live status card (phase, sun elevation, intensity, star/cloud coverage).
+- Time-of-day drives the directional sun (direction / colour / intensity), RenderSettings ambient + exponential fog, and the ocean surface sky reflection colours (`_Horizon` / `_Zenith` / `_SunColor` / `_SunDir`); turning the switch off restores the v41 static daytime defaults exactly.
+- New `TimeOfDayController` (orchestration + persistence) and `TodMaterialAnimator` (lets any material property follow the same keyframes; built-in example tracks for the sea surface `_Deep` / `_Shallow` / `_FoamBias` / `_FoamColor` — the sea turns darker and colder at night and warms up at dawn/dusk).
+- Settings version 19: `todEnabled` / `todHour` / `todFlow` / `todDayMinutes` (existing installs migrate to enabled, 12:30, static, 6 min/day).
+- Command-line flags for testing: `-todoff`, `-tod=18.5`, `-todflow`.
+- Docs: `使用说明.md` updated (new 「时间」tab section, command-line flags, version history).
+
 ## v41.25 — Virtual sound card input pipeline & long-run stability
 - **Virtual sound card LINE IN (experimental)** upgrades: captures the device's native format through the WASAPI event-driven path (e.g. 24-bit / 96 kHz multichannel) and downmixes/resamples to 48 kHz inside the native plugin; new 「采集音量」 slider (-24 … +12 dB) with a soft limiter and live peak readout; new 「安装引导」 button (VB-Audio Virtual Cable download page + setup steps).
 - Live input + 全声道 upmix: all 12 spatial voices are now supported for live input — each audio block is rendered once into L/R/C and copied to every voice, with a 200 ms jitter buffer, a 1.2 s capture prefill before playback starts, and underrun handling that pads silence without rewinding. The 12-voice live path runs stably over long sessions.

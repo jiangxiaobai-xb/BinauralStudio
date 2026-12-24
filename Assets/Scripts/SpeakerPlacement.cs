@@ -265,6 +265,8 @@ namespace SpatialTheater
         public DesktopRig rig;
         public TheaterUI ui;
         public Camera cam;
+        public Camera overrideCam;   // v41.26: god view uses its own observer camera for picking/dragging
+        public bool blockInput;      // v41.26: god view is dragging the ground camera
 
         public bool Active { get; private set; }
         public int hoverIndex = -1;
@@ -342,7 +344,7 @@ namespace SpatialTheater
                 Debug.Log("[ST][Place] follow-camera was ON -> turned OFF for placement");
             }
             if (cam == null && Camera.main != null) cam = Camera.main;
-            if (cam == null) return false;
+            if (cam == null && overrideCam == null) return false;
 
             Active = true;
             selectedIndex = -1;
@@ -466,7 +468,9 @@ namespace SpatialTheater
             if (engine == null || engine.voices.Count == 0) { Exit(); return; }
             if (OceanScene.Instance != null && OceanScene.Instance.isOcean) { Exit(); return; }
             if (engine.followCamera) { Exit(); return; }
-            if (cam == null) { cam = Camera.main; if (cam == null) return; }
+            if (blockInput) return;
+            Camera useCam = overrideCam != null ? overrideCam : cam;
+            if (useCam == null) { cam = Camera.main; useCam = cam; if (useCam == null) return; }
             if (gizmoOn && gizmoRoot != null && selectedIndex >= 0 && selectedIndex < engine.voices.Count)
             {
                 AudioEngine.Voice gv = engine.voices[selectedIndex];
@@ -488,7 +492,7 @@ namespace SpatialTheater
             }
 
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            Ray ray = cam.ScreenPointToRay(Input.mousePosition);
+            Ray ray = useCam.ScreenPointToRay(Input.mousePosition);
             int hitIndex = -1;
             int hitGizmo = -1;
             int hitObjIndex = -1;
