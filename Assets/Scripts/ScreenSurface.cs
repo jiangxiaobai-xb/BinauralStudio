@@ -14,6 +14,9 @@ namespace SpatialTheater
         bool subtitleActive;
         public bool hidePlaceholder;
         Material screenMat;
+        bool bgActive;
+        Texture2D bgTex;
+        static Texture2D defaultBackdrop;
 
         public void Build(Transform parent, int rtWidth, int rtHeight)
         {
@@ -84,10 +87,92 @@ namespace SpatialTheater
             if (note != null) note.text = subline;
         }
 
+        // ---- v41.27: static background image on the screen (live line-in / browser modes)
+        public bool BackgroundActive { get { return bgActive; } }
+
+        public void ShowBackground(Texture2D tex)
+        {
+            if (screenMat == null || tex == null) return;
+            bgTex = tex;
+            bgActive = true;
+            ApplyBackground(tex);
+        }
+
+        void ApplyBackground(Texture2D tex)
+        {
+            if (screenMat == null || tex == null) return;
+            screenMat.mainTexture = tex;
+            float ar = (float)tex.width / Mathf.Max(1, tex.height);
+            float sx = 1f, sy = 1f;
+            if (ar > ScreenAR) sy = ScreenAR / ar;
+            else if (ar < ScreenAR) sx = ar / ScreenAR;
+            float invx = 1f / sx, invy = 1f / sy;
+            screenMat.SetVector("_Aspect", new Vector4(invx, invy, 0.5f - 0.5f * invx, 0.5f - 0.5f * invy));
+        }
+
+        const float ScreenAR = RoomBuilder.ScreenWidth / RoomBuilder.ScreenHeight;
+
+        public void ClearBackground()
+        {
+            if (!bgActive) return;
+            bgActive = false;
+            bgTex = null;
+            if (screenMat != null)
+            {
+                if (video != null && video.TargetTexture != null) screenMat.mainTexture = video.TargetTexture;
+                screenMat.SetVector("_Aspect", new Vector4(1f, 1f, 0f, 0f));
+            }
+        }
+
+        public static Texture2D DefaultBackdrop()
+        {
+            if (defaultBackdrop != null) return defaultBackdrop;
+            int w = 640, h = 360;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            t.name = "ST_DefaultBackdrop";
+            t.wrapMode = TextureWrapMode.Clamp;
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float fy = (float)y / (h - 1);
+                for (int x = 0; x < w; x++)
+                {
+                    float fx = (float)x / (w - 1);
+                    // deep night-blue -> violet vertical gradient
+                    Color top = new Color(0.035f, 0.045f, 0.115f);
+                    Color bot = new Color(0.085f, 0.030f, 0.120f);
+                    Color c = Color.Lerp(bot, top, fy);
+                    // soft teal/violet glow near the horizon
+                    float dx = (fx - 0.5f) * 1.6f;
+                    float dy = fy - 0.32f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float glow = Mathf.Clamp01(1f - d / 0.55f);
+                    glow = glow * glow * 0.55f;
+                    c.r += glow * 0.16f;
+                    c.g += glow * 0.32f;
+                    c.b += glow * 0.42f;
+                    // faint stars (deterministic)
+                    float hsh = Mathf.Sin(x * 12.9898f + y * 78.233f) * 43758.5453f;
+                    hsh = hsh - Mathf.Floor(hsh);
+                    if (hsh > 0.9975f && fy > 0.35f) c += new Color(0.35f, 0.4f, 0.5f) * (0.4f + 0.6f * fy);
+                    // vignette
+                    float vx = (fx - 0.5f) * 2f, vy = (fy - 0.5f) * 2f;
+                    float vig = 1f - 0.35f * Mathf.Clamp01(vx * vx * 0.55f + vy * vy * 0.55f);
+                    c.r *= vig; c.g *= vig; c.b *= vig;
+                    c.a = 1f;
+                    px[y * w + x] = c;
+                }
+            }
+            t.SetPixels(px);
+            t.Apply(false, false);
+            defaultBackdrop = t;
+            return t;
+        }
+
         void Update()
         {
             bool hasVideo = video != null && video.Opened && video.IsPrepared;
-            bool showPlaceholder = !hasVideo && !hidePlaceholder && !subtitleActive;
+            bool showPlaceholder = !hasVideo && !hidePlaceholder && !subtitleActive && !bgActive;
             if (title != null && title.gameObject.activeSelf != showPlaceholder) title.gameObject.SetActive(showPlaceholder);
             if (note != null && note.gameObject.activeSelf != showPlaceholder) note.gameObject.SetActive(showPlaceholder);
         }

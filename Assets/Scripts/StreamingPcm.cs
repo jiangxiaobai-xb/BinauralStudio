@@ -19,6 +19,12 @@ namespace SpatialTheater
         readonly int storeChannel;
         public int delaySamples;          // mutable at runtime (calibration trim)
 
+        // v41.22: live (network) PCM source (e.g. embedded web browser audio). When set, the clip's
+        // PCMReaderCallback is provided by liveClipFactory and no file/store is read.
+        public bool live;
+        public int liveChannel;
+        public static Func<int, AudioClip> liveClipFactory;
+
         readonly object gate = new object();
         FileStream fs;
         byte[] bytes = new byte[4096 * 2];
@@ -32,6 +38,11 @@ namespace SpatialTheater
             this.path = path;
             this.totalSamples = totalSamples;
             this.delaySamples = delaySamples;
+            if (!string.IsNullOrEmpty(path) && path.StartsWith("live:"))
+            {
+                live = true;
+                liveChannel = path.EndsWith(":R") ? 1 : (path.EndsWith(":C") ? 2 : 0);
+            }
         }
 
         public StreamingPcm(PcmStore store, int channel, int totalSamples, int delaySamples)
@@ -54,6 +65,11 @@ namespace SpatialTheater
 
         public AudioClip CreateClip()
         {
+            if (live)
+            {
+                if (liveClipFactory != null) return liveClipFactory(liveChannel);
+                return AudioClip.Create("st_live_silence_" + liveChannel, totalSamples, 1, SampleRate, true);
+            }
             return AudioClip.Create("st_stream_" + Path.GetFileNameWithoutExtension(path),
                 totalSamples, 1, SampleRate, true, OnRead);
         }
@@ -61,6 +77,7 @@ namespace SpatialTheater
         /// <summary>Seek the content timeline to content sample (delay is applied on top automatically).</summary>
         public void Seek(long contentSample)
         {
+            if (live) return;
             lock (gate)
             {
                 contentPos = Math.Max(0, contentSample) - delaySamples;

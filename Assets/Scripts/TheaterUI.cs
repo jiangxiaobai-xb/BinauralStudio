@@ -57,8 +57,13 @@ namespace SpatialTheater
         InputField lyricsUrlInput;
         UiToggle headMotionToggle;
         UiSlider headMotionBar;
+        UiSlider lineGainBar;
+        Text lineGainVal;
         Text headMotionVal;
         Text headMotionLevelText;
+        Text lineInputBtnText, lineInputDevText;
+        RectTransform lineGuidePopup;
+        float lineUiNext;
         UiToggle abToggle;
 
         // ---- v40.2 key binding UI
@@ -906,7 +911,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 648f;
+            const float W = 560f, H = 800f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -998,7 +1003,26 @@ namespace SpatialTheater
             headMotionLevelText = hmlb.transform.Find("Label").GetComponent<Text>();
             headMotionBar.SetValue(SettingsStore.Current.headMotionStrength);
             headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
-            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 626, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "WebLabel", "网页浏览器 BROWSER（实验）", 13, 16, 630, 260, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            UiKit.Button(root, "WebBtn", "打开浏览器", 12, 300, 630, 244, 30, delegate { if (controller != null) controller.ToggleWebBrowser(); });
+            // ---- v41.23: virtual sound card / line input
+            UiKit.Label(root, "LineLabel", "虚拟声卡 LINE IN（实验）", 13, 16, 670, 184, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            var lineBtn = UiKit.Button(root, "LineBtn", "开启", 12, 204, 670, 86, 30, delegate {
+                if (controller == null) return;
+                if (!LineInput.IsActive && !LineInput.HasDevices) OpenLineGuide();
+                else controller.ToggleLineInput();
+            });
+            lineInputBtnText = lineBtn.transform.Find("Label").GetComponent<Text>();
+            UiKit.Button(root, "LineDevBtn", "换设备", 12, 292, 670, 86, 30, delegate { if (controller != null) controller.CycleLineInputDevice(); });
+            UiKit.Button(root, "LineGuideBtn", "安装引导", 12, 380, 670, 88, 30, delegate { OpenLineGuide(); });
+            UiKit.Button(root, "LineBgBtn", "背景图", 12, 470, 670, 74, 30, delegate { if (controller != null) controller.PickLineBackground(); });
+            lineInputDevText = UiKit.Label(root, "LineStatus", "", 11, 16, 704, W - 32, 24, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "LineGainLabel", "采集音量", 12, 16, 738, 80, 28, UiKit.TextDim, TextAnchor.MiddleLeft);
+            lineGainBar = UiKit.Slider(root, "LineGainBar", 100, 738, 330, 28, -24f, 12f, OnLineGainChanged);
+            lineGainVal = UiKit.Label(root, "LineGainVal", "0.0 dB", 11, 440, 738, 104, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            lineGainBar.SetValue(SettingsStore.Current.lineInputDb);
+            lineGainVal.text = SettingsStore.Current.lineInputDb.ToString("0.0") + " dB";
+            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 770, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
@@ -1012,7 +1036,40 @@ namespace SpatialTheater
                 var ot = ob.transform.Find("Label");
                 if (ot != null) ot.localPosition = new Vector3(ot.localPosition.x, ot.localPosition.y, 0f);
             }
+            // ---- v41.26: virtual sound card installation guide
+            var lgImg = UiKit.Rounded(root, "LineGuidePopup", 70, 120, 420, 400, 14, new Color(0.06f, 0.07f, 0.10f, 0.99f));
+            lineGuidePopup = (RectTransform)lgImg.transform;
+            lineGuidePopup.gameObject.SetActive(false);
+            UiKit.Label(lineGuidePopup, "LGTitle", "虚拟声卡安装引导", 15, 18, 12, 300, 26, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            UiKit.Label(lineGuidePopup, "LGBody",
+                "虚拟声卡把音乐播放器的声音送进本程序，再由空间音频管线播放。\n\n" +
+                "1) 安装 VB-Audio Virtual Cable（免费开源声卡驱动）\n" +
+                "    官网：vb-audio.com/Cable/\n" +
+                "2) 安装后系统会出现两个新设备：\n" +
+                "    播放设备「CABLE Input」、录音设备「CABLE Output」\n" +
+                "    （没出现就重启一次电脑或重新插拔音频设备）\n" +
+                "3) 打开音乐播放器（如 QQ 音乐）→ 设置 → 音频设备，\n" +
+                "    把输出设备改为「CABLE Input」\n" +
+                "4) 回到本页面点「换设备」选到「CABLE Output」，\n" +
+                "    再点「开启」即可",
+                12, 18, 46, 384, 250, UiKit.TextDim, TextAnchor.UpperLeft);
+            UiKit.Label(lineGuidePopup, "LGNote", "注意：本程序只负责接收，不附带虚拟声卡驱动；需要自行下载安装。", 11, 18, 306, 384, 34, UiKit.TextFaint, TextAnchor.UpperLeft);
+            UiKit.Button(lineGuidePopup, "LGOpen", "打开下载页", 12, 18, 352, 130, 32, delegate {
+                Application.OpenURL("https://vb-audio.com/Cable/");
+                Debug.Log("[ST][Line] guide: opened VB-Audio Cable download page");
+            });
+            UiKit.Button(lineGuidePopup, "LGClose", "关闭", 12, 162, 352, 90, 32, delegate { CloseLineGuide(); });
             RefreshDirUI();
+        }
+
+        void OpenLineGuide()
+        {
+            if (lineGuidePopup != null) lineGuidePopup.gameObject.SetActive(true);
+        }
+
+        void CloseLineGuide()
+        {
+            if (lineGuidePopup != null) lineGuidePopup.gameObject.SetActive(false);
         }
 
         void OnDirToggle(bool v)
@@ -2856,6 +2913,33 @@ namespace SpatialTheater
             progressFill.offsetMax = Vector2.zero;
         }
 
+        void OnLineGainChanged(float v)
+        {
+            LineInput.SetGainDb(v);
+            if (lineGainVal != null) lineGainVal.text = SettingsStore.Current.lineInputDb.ToString("0.0") + " dB";
+        }
+
+        void RefreshLineInputUi()
+        {
+            if (lineInputBtnText == null || lineInputDevText == null) return;
+            bool on = LineInput.IsActive;
+            lineInputBtnText.text = on ? "关闭" : "开启";
+            if (on)
+            {
+                int pct = Mathf.RoundToInt(Mathf.Clamp01(LineInput.lastRms * 4f) * 100f);
+                int pk = Mathf.RoundToInt(Mathf.Clamp01(LineInput.Peak) * 100f);
+                lineInputDevText.text = "正在监听：" + LineInput.CurrentDeviceName + "  ·  电平 " + pct + "%  峰值 " + pk + "%" + (pk >= 99 ? "（过大，请调低采集音量）" : "");
+            }
+            else if (!LineInput.HasDevices)
+            {
+                lineInputDevText.text = "未检测到虚拟声卡/录音设备 —— 点「安装引导」查看如何添加（VB-Audio Virtual Cable）";
+            }
+            else
+            {
+                lineInputDevText.text = "当前设备：" + LineInput.CurrentDeviceName + "（把音乐播放器的输出选到 CABLE Input，再点开启）";
+            }
+        }
+
         public void RefreshAll()
         {
             if (engine == null) return;
@@ -2891,6 +2975,11 @@ namespace SpatialTheater
 
         void Update()
         {
+            if (Time.unscaledTime >= lineUiNext)
+            {
+                lineUiNext = Time.unscaledTime + 0.25f;
+                RefreshLineInputUi();
+            }
             if (toastOverlay != null)
             {
                 bool exporting = controller != null && controller.admExporting;

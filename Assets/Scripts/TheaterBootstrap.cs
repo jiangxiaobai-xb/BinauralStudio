@@ -16,6 +16,7 @@ namespace SpatialTheater
     public class TheaterBootstrap : MonoBehaviour
     {
         public AudioEngine engine;
+        bool webTest;
         public TheaterUI ui;
         public DesktopRig desktopRig;
         public XRRig xrRig;
@@ -27,6 +28,12 @@ namespace SpatialTheater
         public PlacementController placer;
 
         public bool busy;
+        volatile bool bgDlgReady;
+        bool bgDlgBusy;
+        string bgDlgPath;
+        readonly object bgDlgLock = new object();
+        Texture2D lineBgTex;
+        string lineBgTexPath;
         public bool admExporting;
         public float admExportStart;
         public string statusLine = "";
@@ -294,12 +301,14 @@ namespace SpatialTheater
                 if (a == "-sttracktest") { trackTest = true; continue; }
                 if (a == "-stprogseek") { progSeekTest = true; continue; }
                 if (a == "-stvidsnap") { vidSnapTest = true; continue; }
+                if (a == "-stwebtest") { webTest = true; continue; }
                 if (a == "-scene=ocean") { SettingsStore.Current.sceneMode = "ocean"; continue; }
                 if (a == "-scene=window") { SettingsStore.Current.sceneMode = "window"; continue; }
                 if (a == "-scene=theater") { SettingsStore.Current.sceneMode = "theater"; continue; }
                 if (a.StartsWith("-")) continue;
                 if (file == null) file = a;
             }
+            if (webTest) Invoke("RunWebTest", 2.5f);
 
             if (!string.IsNullOrEmpty(file))
             {
@@ -314,7 +323,12 @@ namespace SpatialTheater
             else
             {
                 string lf = SettingsStore.Current.lastFile;
-                if (!string.IsNullOrEmpty(lf) && File.Exists(lf))
+                if (SettingsStore.Current.lineInputEnabled && LineInput.HasDevices)
+                {
+                    Debug.Log("[ST][Line] auto-resume virtual sound card (lineInputEnabled=true)");
+                    StartCoroutine(AutoStartLineInput());
+                }
+                else if (!string.IsNullOrEmpty(lf) && File.Exists(lf))
                 {
                     Debug.Log("[ST][Settings] auto-resume lastFile: " + lf);
                     if (SettingsStore.Current.lastPosition > 1f)
@@ -325,6 +339,11 @@ namespace SpatialTheater
                     }
                     if (playlistIndex < 0 && playlist != null) playlistIndex = playlist.IndexOf(lf);
                     StartCoroutine(LoadRoutine(lf, selfTest));
+                }
+                else if (SettingsStore.Current.lineInputEnabled && LineInput.HasDevices)
+                {
+                    Debug.Log("[ST][Line] auto-resume virtual sound card (lineInputEnabled=true)");
+                    StartCoroutine(AutoStartLineInput());
                 }
                 else
                 {
@@ -632,6 +651,7 @@ namespace SpatialTheater
 
         public void StopPlayback()
         {
+            if (LineInput.IsActive) LineInput.StopIfActive();
             if (engine != null) engine.Stop();
             if (screen != null && screen.video != null && screen.video.IsPlaying) screen.video.Pause();
             Debug.Log("[ST][Transport] stop");
@@ -749,6 +769,12 @@ namespace SpatialTheater
             SettingsStore.Current.outputMode = mode;
             SettingsStore.MarkDirty();
             Debug.Log("[ST][Out] output mode -> " + mode);
+            if (LineInput.IsActive)
+            {
+                Debug.Log("[ST][Out] line input active -> rebuild live voices");
+                LineInput.Rebuild();
+                return;
+            }
             if (string.IsNullOrEmpty(lastPath)) return;
             resumeTime = engine.CurrentTime;
             resumePlay = (engine.state == AudioEngine.State.Playing);
@@ -762,6 +788,12 @@ namespace SpatialTheater
             SettingsStore.Current.forceAllChannels = v;
             SettingsStore.MarkDirty();
             Debug.Log("[ST][AllCh] force all channels -> " + (v ? "ON" : "OFF"));
+            if (LineInput.IsActive)
+            {
+                Debug.Log("[ST][AllCh] line input active -> rebuild live voices");
+                LineInput.Rebuild();
+                return;
+            }
             if (string.IsNullOrEmpty(lastPath)) return;
             resumeTime = engine.CurrentTime;
             resumePlay = (engine.state == AudioEngine.State.Playing);
@@ -774,6 +806,7 @@ namespace SpatialTheater
             admForceAll = v;
             admForcePath = v ? lastPath : null;
             Debug.Log("[ST][AllCh] ADM force override -> " + (v ? "ON (may not take effect)" : "OFF"));
+            if (LineInput.IsActive) { Debug.Log("[ST][AllCh] line input active -> ADM override ignored for live input"); return; }
             if (string.IsNullOrEmpty(lastPath)) return;
             resumeTime = engine.CurrentTime;
             resumePlay = (engine.state == AudioEngine.State.Playing);
@@ -783,6 +816,7 @@ namespace SpatialTheater
         /// <summary>v40: cycle to the next audio stream of the current file and reload (keeps position).</summary>
         public void CycleAudioTrack()
         {
+            if (LineInput.IsActive) { Debug.Log("[ST][AudioTrack] cycle ignored (line input active)"); return; }
             MediaInfo info = currentInfo;
             if (string.IsNullOrEmpty(lastPath) || info == null || info.audioStreams == null || info.audioStreams.Count == 0)
             {
@@ -821,6 +855,9 @@ namespace SpatialTheater
 
         IEnumerator LoadRoutine(string path, bool runSelfTest)
         {
+            if (LineInput.IsActive) LineInput.StopIfActive();
+            if (WebBrowserView.IsOpen) WebBrowserView.CloseIfOpen();
+            if (screen != null) screen.ClearBackground();
             if (placer != null && placer.Active) placer.Exit();
             if (!string.IsNullOrEmpty(admForcePath) && !string.Equals(path, admForcePath, StringComparison.OrdinalIgnoreCase))
             {
@@ -1544,6 +1581,198 @@ namespace SpatialTheater
             Debug.Log("[ST][Guide] skipped by user");
         }
 
+        void RunWebTest()
+        {
+            Debug.Log("[ST][Web] -stwebtest auto open");
+            ToggleWebBrowser();
+            Invoke("RunWebTest2", 5f);
+        }
+
+        void RunWebTest2()
+        {
+            Debug.Log("[ST][Web] -stwebtest load tone page");
+            WebBrowserView.TestLoad("file:///C:/ProgramData/oc/webtest/test.html");
+            Invoke("RunWebTest3", 3f);
+        }
+
+        void RunWebTest3()
+        {
+            Debug.Log("[ST][Web] -stwebtest js play()");
+            WebBrowserView.TestExecJS("(function(){var a=document.getElementById('a'); if(a){ var p=a.play(); if(p&&p.catch) p.catch(function(e){document.title='ERR '+e;}); return 'called'; } return 'noaudio';})()");
+        }
+
+        // ---- v41.27: live input (line-in / browser) screen visuals
+        void EnterLiveVisuals()
+        {
+            if (lyrics != null) lyrics.SetTrack("");
+            if (subs != null) { subs.Clear(); subIdx = -1; }
+            if (screen != null)
+            {
+                if (screen.video != null) screen.video.Clear();
+                screen.SetSubtitle(null);
+                Texture2D tex = ResolveLineBackground();
+                if (tex != null) screen.ShowBackground(tex);
+            }
+        }
+
+        Texture2D ResolveLineBackground()
+        {
+            string bp = SettingsStore.Current.lineBackgroundPath;
+            if (!string.IsNullOrEmpty(bp) && File.Exists(bp))
+            {
+                if (lineBgTex != null && lineBgTexPath == bp) return lineBgTex;
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(bp);
+                    var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    if (t.LoadImage(bytes, false))
+                    {
+                        t.name = "ST_LineBackground";
+                        t.wrapMode = TextureWrapMode.Clamp;
+                        lineBgTex = t;
+                        lineBgTexPath = bp;
+                        Debug.Log("[ST][Line] background image loaded: " + bp + " (" + t.width + "x" + t.height + ")");
+                        return t;
+                    }
+                    Debug.LogWarning("[ST][Line] background image decode failed: " + bp);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[ST][Line] background image load failed: " + e.Message);
+                }
+            }
+            return ScreenSurface.DefaultBackdrop();
+        }
+
+        public void PickLineBackground()
+        {
+            if (bgDlgBusy) return;
+            bgDlgBusy = true;
+            bgDlgReady = false;
+            Debug.Log("[ST][Line] picking background image...");
+            var th = new System.Threading.Thread(delegate ()
+            {
+                string path = null;
+                try
+                {
+                    const string script =
+                        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;" +
+                        "Add-Type -AssemblyName System.Windows.Forms;" +
+                        "$f = New-Object System.Windows.Forms.OpenFileDialog;" +
+                        "$f.Title = '选择虚拟声卡背景图（16:9 效果最佳）';" +
+                        "$f.Filter = '图片|*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.webp|所有文件|*.*';" +
+                        "$f.CheckFileExists = $true;" +
+                        "$top = New-Object System.Windows.Forms.Form;" +
+                        "$top.TopMost = $true; $top.ShowInTaskbar = $false; $top.Opacity = 0; $top.StartPosition = 'CenterScreen'; $top.Size = New-Object System.Drawing.Size(1,1);" +
+                        "$top.Show();" +
+                        "if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.FileName) };" +
+                        "$top.Close();";
+                    var psi = new System.Diagnostics.ProcessStartInfo();
+                    psi.FileName = "powershell.exe";
+                    psi.Arguments = "-NoProfile -STA -WindowStyle Hidden -Command \"" + script.Replace("\"", "\\\"") + "\"";
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
+                    psi.StandardErrorEncoding = System.Text.Encoding.UTF8;
+                    using (var pr = System.Diagnostics.Process.Start(psi))
+                    {
+                        string outp = pr.StandardOutput.ReadToEnd();
+                        pr.WaitForExit(120000);
+                        path = outp != null ? outp.Trim() : null;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[ST][Line] background dialog failed: " + e.Message);
+                }
+                lock (bgDlgLock) { bgDlgPath = path; bgDlgReady = true; }
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+
+        void PollLineBgDialog()
+        {
+            if (!bgDlgReady) return;
+            string path;
+            lock (bgDlgLock) { path = bgDlgPath; bgDlgReady = false; }
+            bgDlgBusy = false;
+            if (string.IsNullOrEmpty(path)) return;
+            string prev = SettingsStore.Current.lineBackgroundPath;
+            if (prev != path)
+            {
+                SettingsStore.Current.lineBackgroundPath = path;
+                SettingsStore.MarkDirty();
+            }
+            lineBgTex = null; lineBgTexPath = null;
+            Debug.Log("[ST][Line] background path set: " + path);
+            if (LineInput.IsActive || WebBrowserView.IsOpen)
+            {
+                if (screen != null) screen.ShowBackground(ResolveLineBackground());
+            }
+        }
+
+        void OnLiveVoicesBuilt(AudioEngine eng)
+        {
+            try
+            {
+                EnterLiveVisuals();
+                for (int i = 0; i < eng.voices.Count; i++)
+                {
+                    RoomBuilder.AddSpeakerVisual(eng.voices[i].go, eng.voices[i].info);
+                    if (eng.voices[i].src != null) eng.voices[i].src.loop = true; // live voices: never hit clip end (2 h virtual length)
+                }
+                SpeakerPlacement.ApplyRotations(eng);
+                eng.ApplySourceDirectivity();
+                if (ui != null)
+                {
+                    ui.RebuildRows();
+                    ui.Select(0);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[ST][Live] visuals: " + e.Message); }
+        }
+
+        void OnLiveVoicesStopped()
+        {
+            try { if (ui != null) ui.RebuildRows(); } catch { }
+        }
+
+        public void ToggleWebBrowser()
+        {
+            WebBrowserView.OnBuilt = OnLiveVoicesBuilt;
+            WebBrowserView.OnStopped = OnLiveVoicesStopped;
+            WebBrowserView.Toggle(engine, transform);
+        }
+
+        System.Collections.IEnumerator AutoStartLineInput()
+        {
+            yield return null; // engine/ui finished initialising
+            if (LineInput.IsActive || !LineInput.HasDevices) yield break;
+            ToggleLineInput();
+        }
+
+        public void ToggleLineInput()
+        {
+            LineInput.OnBuilt = OnLiveVoicesBuilt;
+            LineInput.OnStopped = OnLiveVoicesStopped;
+            LineInput.Toggle(engine, transform);
+            bool on = LineInput.IsActive;
+            if (SettingsStore.Current.lineInputEnabled != on)
+            {
+                SettingsStore.Current.lineInputEnabled = on;
+                SettingsStore.MarkDirty();
+                Debug.Log("[ST][Line] enabled flag -> " + (on ? "ON" : "OFF"));
+            }
+        }
+
+        public void CycleLineInputDevice()
+        {
+            LineInput.CycleDevice();
+        }
+
         public void StartDiagnostic()
         {
             if (diagnosticActive) return;
@@ -1626,6 +1855,7 @@ namespace SpatialTheater
         void Update()
         {
             SettingsStore.Tick();
+            PollLineBgDialog();
             UpdateDiagnostic();
             UpdateTransport();
             UpdateSubtitle();

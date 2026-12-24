@@ -1,5 +1,17 @@
 # Changelog
 
+## v41.25 — Virtual sound card input pipeline & long-run stability
+- **Virtual sound card LINE IN (experimental)** upgrades: captures the device's native format through the WASAPI event-driven path (e.g. 24-bit / 96 kHz multichannel) and downmixes/resamples to 48 kHz inside the native plugin; new 「采集音量」 slider (-24 … +12 dB) with a soft limiter and live peak readout; new 「安装引导」 button (VB-Audio Virtual Cable download page + setup steps).
+- Live input + 全声道 upmix: all 12 spatial voices are now supported for live input — each audio block is rendered once into L/R/C and copied to every voice, with a 200 ms jitter buffer, a 1.2 s capture prefill before playback starts, and underrun handling that pads silence without rewinding. The 12-voice live path runs stably over long sessions.
+- Live input mode improvements: the big screen shows a background image (default starfield, or a user-selected picture via 「背景图」) while lyrics/subtitles/video are cleared; the on/off state is remembered across restarts (auto-resume when the device is available); a watchdog restarts the capture after device errors; switching output mode / audio track / loading local media cleanly stops live input and vice versa.
+- Height / overhead speakers now aim at the listener (or the camera in follow mode) instead of facing forward.
+- Docs: README screenshots section; known limitation noted for the brief pop when switching tracks on the source player in virtual sound card mode (declick experiments were reverted because they degraded normal audio quality).
+- Removed temporary debug hotkeys (F6–F10) and diagnostic logging from release builds.
+
+## v41.24 — Virtual sound card input (experimental)
+- EXPERIMENTS panel: new 「虚拟声卡 LINE IN（实验）」 row with 开启/关闭 and 换设备 buttons. Captures a Windows recording device (prefers `CABLE Output (VB-Audio Virtual Cable)`) through a bundled native WASAPI plugin (`staudioin.dll`, shared mode, float32 48 kHz stereo) and routes it into the normal AudioEngine as two live voices, so HRTF, room acoustics, EQ, bass management, master volume and A/B compare all apply. Route a music player to `CABLE Input` on the same virtual cable to listen through the theater pipeline.
+- EXPERIMENTS panel: 「网页浏览器 BROWSER（实验）」 entry (CEF offscreen view, `stwebtool` plugin). Note: the bundled CEF build does not include proprietary H.264/AAC codecs — general web pages, Web Audio and VP8/VP9/AV1 content work, while H.264/AAC video sites may report an unsupported browser.
+
 ## v41.21 — Control panels stay above the lyrics/subtitle screen
 - World-space canvases now have explicit sorting orders (control panels 100, lyrics page 0), so the control console no longer slips behind the lyrics/subtitle screen at certain viewing angles.
 

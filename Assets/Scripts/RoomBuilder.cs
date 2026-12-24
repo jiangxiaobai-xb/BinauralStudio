@@ -331,6 +331,19 @@ namespace SpatialTheater
             else
                 target = new Vector3(0f, RoomBuilder.ListenerHeight, 0f);
             Vector3 to = target - transform.position;
+            // v41.32: height / overhead speakers aim down at the listener (or the camera when
+            // "follow camera" is on) instead of facing horizontally like the ear-level ones.
+            bool isHeight = transform.position.y > RoomBuilder.ListenerHeight + 0.45f;
+            if (isHeight)
+            {
+                if (to.sqrMagnitude > 0.0001f)
+                {
+                    Vector3 dir = to.normalized;
+                    Vector3 up = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
+                    transform.rotation = Quaternion.LookRotation(dir, up) * Quaternion.Euler(0f, yawOffset, 0f);
+                }
+                return;
+            }
             to.y = 0f;
             if (to.sqrMagnitude > 0.0001f)
                 transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up) * Quaternion.Euler(0f, yawOffset, 0f);

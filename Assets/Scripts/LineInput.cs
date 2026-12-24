@@ -1,0 +1,441 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+
+namespace SpatialTheater
+{
+    /// <summary>
+    /// v41.24 (experimental): virtual sound card / line input (native WASAPI stereo).
+    /// Captures a Windows recording endpoint (e.g. "CABLE Output (VB-Audio Virtual Cable)")
+    /// with the staudioin plugin as float32 48 kHz stereo and feeds it into the normal
+    /// AudioEngine as two live voices (FL/FR), so HRTF / room / EQ / master / A-B all apply.
+    /// Typical routing: music app plays to "CABLE Input", we listen to "CABLE Output".
+    /// </summary>
+    public class LineInput : MonoBehaviour
+    {
+        public const int SampleRate = 48000;
+        const int LiveSamples = SampleRate * 300; // v41.31: shorter virtual loop length (5 min, looped) — 7200 s clips suffer float time precision quirks
+        static int liveSession;
+        // jitter buffer: read from ~120 ms behind the capture head so WASAPI bursts,
+        // the 2 ms poll sleep and Unity/device clock drift never cause underruns (crackle).
+        const int JitterFrames = SampleRate * 200 / 1000;
+        // v41.37: startup prefill — Unity's first streamed callbacks can ask for a large block
+        // (several hundred ms); wait for this much capture before starting, then play that far back.
+        const int StartupFrames = SampleRate * 1200 / 1000;
+        // shared playback clock: every live voice (L/R/C, or the 12 upmixed copies) reads the
+        // same native frame position for a given played-sample count -> no comb phasing between copies.
+        static long liveOrigin;
+        static long liveShift;
+        static volatile float livePeak;
+        public static float Peak { get { return livePeak; } }
+        public static float GainDb { get { return SettingsStore.Current.lineInputDb; } }
+        public static void SetGainDb(float db)
+        {
+            db = Mathf.Clamp(Mathf.Round(db * 2f) / 2f, -24f, 12f);
+            SettingsStore.Current.lineInputDb = db;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Line] input gain=" + db.ToString("0.0") + " dB");
+        }
+
+        const string Dll = "staudioin";
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_Init();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_RefreshDevices();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+        static extern int STAI_DeviceName(int index, StringBuilder buf, int bufChars);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_Start(int index);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern void STAI_Stop();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern long STAI_AudioPos();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_ReadAudioAt(long startFrame, float[] dstStereo, int frames);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern float STAI_GetRms();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_LastHr();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_IsRunning();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_DeviceRate();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_DeviceChannels();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_NativeMode();
+
+        static LineInput inst;
+        static int deviceIndex = -1;
+        static int deviceCount = 0;
+        static bool nativeOk = true;
+
+        public AudioEngine engine;
+        string device = null;
+        bool capturing;
+        float nextRetry;
+        int retryCount;
+        Coroutine rebuildCo;
+
+        public static bool IsActive { get { return inst != null; } }
+        public static bool HasDevices { get { return EnsureDevices() && deviceCount > 0; } }
+        public static Action<AudioEngine> OnBuilt;
+        public static Action OnStopped;
+
+        public static string CurrentDeviceName
+        {
+            get
+            {
+                if (!EnsureDevices()) return "(未找到输入设备)";
+                if (deviceIndex < 0 || deviceIndex >= deviceCount) return "(未找到输入设备)";
+                return NameOf(deviceIndex);
+            }
+        }
+
+        public static float lastRms
+        {
+            get { try { return nativeOk ? STAI_GetRms() : 0f; } catch { return 0f; } }
+        }
+
+        static bool EnsureDevices()
+        {
+            if (!nativeOk) return false;
+            if (deviceCount <= 0)
+            {
+                try
+                {
+                    STAI_Init();
+                    deviceCount = STAI_RefreshDevices();
+                }
+                catch (Exception e)
+                {
+                    nativeOk = false;
+                    deviceCount = 0;
+                    Debug.LogWarning("[ST][Line] staudioin.dll unavailable: " + e.Message);
+                }
+            }
+            return deviceCount > 0;
+        }
+
+        static string NameOf(int idx)
+        {
+            try
+            {
+                var sb = new StringBuilder(512);
+                STAI_DeviceName(idx, sb, sb.Capacity);
+                return sb.ToString();
+            }
+            catch { return "(unknown)"; }
+        }
+
+        static int PickDefaultDevice()
+        {
+            if (!EnsureDevices()) { deviceIndex = -1; return -1; }
+            for (int i = 0; i < deviceCount; i++)
+            {
+                string n = NameOf(i);
+                if (n.IndexOf("CABLE Output", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    deviceIndex = i;
+                    return i;
+                }
+            }
+            if (deviceIndex < 0 || deviceIndex >= deviceCount) deviceIndex = 0;
+            return deviceIndex;
+        }
+
+        public static void Toggle(AudioEngine eng, Transform parent)
+        {
+            if (inst != null) { inst.StopCapture(true); return; }
+            if (eng == null) return;
+            if (WebBrowserView.IsOpen) WebBrowserView.CloseIfOpen();
+            var go = new GameObject("LineInput");
+            if (parent != null) go.transform.SetParent(parent, false);
+            var v = go.AddComponent<LineInput>();
+            v.engine = eng;
+            inst = v;
+            int idx = PickDefaultDevice();
+            v.StartCapture(idx);
+        }
+
+        public static void CycleDevice()
+        {
+            if (!EnsureDevices()) return;
+            deviceIndex = (deviceIndex + 1) % deviceCount;
+            if (inst != null) inst.RebuildAfterGap(deviceIndex);
+        }
+
+        public static void StopIfActive()
+        {
+            if (inst != null) inst.StopCapture(true);
+        }
+
+        /// <summary>Rebuild live voices with the current settings (e.g. after toggling force-all-channels).</summary>
+        public static void Rebuild()
+        {
+            if (inst == null) return;
+            inst.RebuildAfterGap(deviceIndex);
+        }
+
+        // v41.29: output/routing switch -> stop, keep ~180 ms of silence so the Windows endpoint
+        // can drain and Unity/Steam Audio can reset, then restart (prevents switch click/crackle).
+        void RebuildAfterGap(int idx)
+        {
+            if (rebuildCo != null) StopCoroutine(rebuildCo);
+            rebuildCo = StartCoroutine(RebuildRoutine(idx));
+        }
+
+        System.Collections.IEnumerator RebuildRoutine(int idx)
+        {
+            StopNativeAndEngine();
+            yield return new WaitForSecondsRealtime(0.18f);
+            if (inst != this) yield break;
+            StartCapture(idx);
+            rebuildCo = null;
+        }
+
+        void StartCapture(int idx)
+        {
+            if (!nativeOk || idx < 0 || idx >= deviceCount)
+            {
+                Debug.LogWarning("[ST][Line] no recording device");
+                StopCapture(true);
+                return;
+            }
+            device = NameOf(idx);
+            int hr;
+            try { hr = STAI_Start(idx); }
+            catch (Exception e)
+            {
+                Debug.LogError("[ST][Line] STAI_Start exception: " + e.Message);
+                StopCapture(true);
+                return;
+            }
+            if (hr != 0)
+            {
+                Debug.LogError(string.Format("[ST][Line] STAI_Start failed hr=0x{0:X8} dev={1}", hr, device));
+                StopCapture(true);
+                return;
+            }
+            capturing = true;
+            retryCount = 0;
+            StartCoroutine(StartCaptureRoutine(idx));
+        }
+
+        // v41.40: wait for the capture buffer BEFORE creating the Unity clips: Unity preloads
+        // streamed clips in a tight 4096-frame burst (~0.8 s) at Play(), which used to exhaust
+        // the ring and made playback run ahead (permanent underruns / stutter).
+        System.Collections.IEnumerator StartCaptureRoutine(int idx)
+        {
+            float t0 = Time.unscaledTime;
+            while (capturing && inst == this && STAI_AudioPos() < StartupFrames && Time.unscaledTime - t0 < 4f)
+                yield return null;
+            if (!capturing || inst != this) yield break;
+            long pos = STAI_AudioPos();
+            liveOrigin = pos - StartupFrames + JitterFrames; // target at played=0: pos - StartupFrames
+            liveShift = 0;
+            liveSession++;
+            int mySession = liveSession;
+            try
+            {
+                StreamingPcm.liveClipFactory = MakeClip;
+                var chs = ChannelLayout.BuildChannels("stereo", 2);
+                string[] paths = { "live:L", "live:R" };
+                if (SettingsStore.Current.forceAllChannels)
+                {
+                    chs = ChannelLayout.BuildChannels("7.1.4", 12);
+                    paths = new string[chs.Count];
+                    for (int i = 0; i < chs.Count; i++)
+                    {
+                        string n = chs[i].name;
+                        if (n == "FR" || n == "BR" || n == "SR" || n == "TFR" || n == "TBR") paths[i] = "live:R";
+                        else if (n == "FC" || n == "LFE") paths[i] = "live:C";
+                        else paths[i] = "live:L";
+                    }
+                }
+                engine.BuildVoices(chs.ToArray(), paths, LiveSamples, null);
+                if (OnBuilt != null) { try { OnBuilt(engine); } catch (Exception ex) { Debug.LogWarning("[ST][Line] OnBuilt: " + ex.Message); } }
+                engine.normGain = 1f;
+                engine.ApplyAllVolumes();
+                if (!capturing || inst != this || mySession != liveSession) yield break;
+                engine.Play();
+                int dr = 0, dc = 0, nm = 0;
+                try { dr = STAI_DeviceRate(); dc = STAI_DeviceChannels(); nm = STAI_NativeMode(); } catch { }
+                Debug.Log("[ST][Line] started dev=" + device + " voices=" + engine.voices.Count +
+                          " fmt=" + dr + "Hz/" + dc + "ch native=" + (nm != 0 ? "yes(downmix in dll)" : "no(win convert)"));
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[ST][Line] start failed: " + e);
+                StopCapture(true);
+            }
+        }
+
+        void StopNativeAndEngine()
+        {
+            capturing = false;
+            liveSession++; // invalidate any in-flight PCM callbacks from the old clips
+            if (nativeOk)
+            {
+                try { STAI_Stop(); } catch { }
+            }
+            try { StreamingPcm.liveClipFactory = null; } catch { }
+            if (engine != null)
+            {
+                try { engine.Stop(); } catch { }
+                try { engine.ClearVoices(); } catch { }
+            }
+            if (OnStopped != null) { try { OnStopped(); } catch { } }
+        }
+
+        void StopCapture(bool destroy)
+        {
+            StopNativeAndEngine();
+            Debug.Log("[ST][Line] stopped");
+            if (destroy)
+            {
+                if (inst == this) inst = null;
+                if (gameObject != null) Destroy(gameObject);
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (inst == this) inst = null;
+            StopNativeAndEngine();
+        }
+
+        // ------------------------------------------------------------ live clip
+        class LineChannelState
+        {
+            public int channel;
+            public int session;
+            public long played;
+            public float[] scratch = new float[0];
+        }
+
+        // v41.41: all 12 upmixed voices of the same live source used to read the ring, apply gain
+        // and limit independently in every PCM callback (12x work + P/Invoke per audio block).
+        // Render each (session, played, n) block ONCE into L/R/C buffers and let every voice copy.
+        class BlockCache
+        {
+            public int session = -1;
+            public long played = -1;
+            public int n = -1;
+            public float[] l = new float[0], r = new float[0], c = new float[0];
+        }
+        static readonly object blockLock = new object();
+        static readonly BlockCache blockCache = new BlockCache();
+        static float[] rawScratch = new float[0];
+        static void RenderBlock(int session, long played, int n)
+        {
+            if (blockCache.session == session && blockCache.played == played && blockCache.n == n) return;
+            if (blockCache.l.Length < n)
+            {
+                blockCache.l = new float[n];
+                blockCache.r = new float[n];
+                blockCache.c = new float[n];
+            }
+            if (rawScratch.Length < n * 2) rawScratch = new float[n * 2];
+            long total = 0; int got = 0; long target = 0;
+            try
+            {
+                total = STAI_AudioPos();
+                long origin = Interlocked.Read(ref liveOrigin);
+                long shift = Interlocked.Read(ref liveShift);
+                target = origin + played - JitterFrames - shift;
+                if (target < 0) target = 0;
+                got = STAI_ReadAudioAt(target, rawScratch, n);
+            }
+            catch { got = 0; }
+            float g = Mathf.Pow(10f, SettingsStore.Current.lineInputDb / 20f);
+            float peak = 0f;
+            float[] L = blockCache.l, R = blockCache.r, C = blockCache.c;
+            for (int i = 0; i < n; i++)
+            {
+                float l = i < got ? rawScratch[i * 2] * g : 0f;
+                float r = i < got ? rawScratch[i * 2 + 1] * g : 0f;
+                l = SoftLimit(l); r = SoftLimit(r);
+                L[i] = l; R[i] = r;
+                C[i] = SoftLimit(0.5f * (l + r));
+                float a = Mathf.Abs(l); if (a > peak) peak = a;
+                a = Mathf.Abs(r); if (a > peak) peak = a;
+            }
+            livePeak = Mathf.Max(livePeak * 0.85f, peak);
+            blockCache.session = session;
+            blockCache.played = played;
+            blockCache.n = n;
+        }
+
+        static float SoftLimit(float v)
+        {
+            float a = Mathf.Abs(v);
+            if (a > 0.85f)
+                v = Mathf.Sign(v) * (0.85f + 0.15f * (1f - Mathf.Exp(-(a - 0.85f) * 6f)));
+            return v > 1f ? 1f : (v < -1f ? -1f : v);
+        }
+
+        static AudioClip MakeClip(int channel)
+        {
+            var st = new LineChannelState { channel = channel, scratch = new float[1], session = liveSession };
+            var clip = AudioClip.Create("st_line_live_" + channel, LiveSamples, 1, SampleRate, true,
+                delegate(float[] data)
+                {
+                    int n = data.Length;
+                    if (st.session != liveSession)
+                    {
+                        for (int z = 0; z < n; z++) data[z] = 0f;
+                        return;
+                    }
+                    try
+                    {
+                        lock (blockLock) RenderBlock(st.session, st.played, n);
+                    }
+                    catch { }
+                    float[] src = st.channel == 0 ? blockCache.l : (st.channel == 1 ? blockCache.r : blockCache.c);
+                    if (src.Length >= n) System.Array.Copy(src, 0, data, 0, n);
+                    else for (int z = 0; z < n; z++) data[z] = z < src.Length ? src[z] : 0f;
+                    st.played += n;
+                });
+            return clip;
+        }
+
+        void Update()
+        {
+            if (!capturing) return;
+            bool running = true;
+            try { running = STAI_IsRunning() != 0; } catch { running = true; }
+            if (!running)
+            {
+                if (Time.unscaledTime >= nextRetry)
+                {
+                    retryCount++;
+                    int hr0 = STAI_LastHrSafe();
+                    if (retryCount <= 5)
+                    {
+                        Debug.LogWarning(string.Format("[ST][Line] capture stopped (hr=0x{0:X8}) -> restart attempt {1}/5", hr0, retryCount));
+                        StopNativeAndEngine();
+                        nextRetry = Time.unscaledTime + 2f;
+                        StartCapture(deviceIndex);
+                        return;
+                    }
+                    Debug.LogError(string.Format("[ST][Line] capture stopped (hr=0x{0:X8}), giving up after {1} retries", hr0, retryCount - 1));
+                    StopCapture(true);
+                    return;
+                }
+            }
+            else if (retryCount != 0)
+            {
+                Debug.Log("[ST][Line] capture running again after " + retryCount + " retries");
+                retryCount = 0;
+            }
+        }
+
+        static int STAI_LastHrSafe()
+        {
+            try { return STAI_LastHr(); } catch { return 0; }
+        }
+    }
+}

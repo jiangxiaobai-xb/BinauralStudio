@@ -1,11 +1,21 @@
 # SpatialTheater
 
-> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.18_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.18/SpatialTheater_v41.18_win64.zip)（约 281 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
+> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.25_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.25/SpatialTheater_v41.25_win64.zip)（约 445 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
 > 全部版本：[Releases](https://github.com/jiangxiaobai-xb/SpatialTheater/releases)
 >
 > 注：v41.8 及更早版本因开源协议合规问题暂不提供下载（仅保留更新日志）；请使用 v41.9 及之后版本。
 
+![SpatialTheater](docs/screenshots/main-theater.jpg)
+
 Windows / VR spatial-audio theater built with Unity 2022.3.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Theater](docs/screenshots/main-theater.jpg) 3D theater & lyric screen | ![Mixer](docs/screenshots/mixer.jpg) 12-channel mixer |
+| ![Experiment](docs/screenshots/experiment.jpg) Experimental features | ![EQ](docs/screenshots/eq-crossover.jpg) EQ & bass crossover |
+| ![Key bindings](docs/screenshots/keybindings.jpg) Key bindings | |
 
 - Decodes multichannel audio (FLAC / MP3 / AAC / AC3 / DTS / MKA / …) with ffmpeg, splits every channel onto its own streamed voice, and renders each voice at its speaker position with Steam Audio HRTF + reflections.
 - Bass management (12-detent crossover, selectable LFE playback trim 轻/标准/重 = +4/+10/+16 dB), 12-band full-range EQ, per-channel delay/trim, force-all-channels upmix, 3D room + ocean scenes, video playback, and a NetEase-style lyric page on the big screen.

@@ -69,6 +69,9 @@ namespace SpatialTheater
         // v40: per-file audio track choice (index into MediaInfo.audioStreams; only applied when file matches)
         public int lastTrackIndex = 0;
         public string lastTrackFile = "";
+        public string lineBackgroundPath = ""; // v41.27: custom backdrop image for live line-in mode
+        public float lineInputDb = 0f;          // v41.34: capture gain (dB) applied to virtual sound card input
+        public bool lineInputEnabled = false;   // v41.38: remember "virtual sound card on" across restarts (manual off clears it)
         public string mode = "desktop";        // "desktop" | "vr"
         public string screenMode = "full";     // "full" | "window"
         public string sceneMode = "theater";   // "theater" | "window" (glass facade + ocean) | "ocean" (open platform)
