@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.18 — Experiments panel notice
+- EXPERIMENTS panel now includes a note: experimental features are tentative and may not take effect, or may not be clearly audible, depending on the source content, channel layout or playback device.
+
+
 ## v41.17 — Selectable bass level
 - BASS card: new 「低音 轻 / 标准 / 重」 cycle button controlling the LFE playback trim (+4 / +10 / +16 dB). Default is now 标准 (+10 dB, cinema standard); before this the trim was fixed at +16 dB, which could sound boomy on headphones and small speakers. Stored in settings as `bassTrimDb` (settings version 16; existing installs migrate to +10 dB).
 
@@ -54,7 +58,7 @@
 - Nearest box wins the pick: clicking a locked object box is blocked (shows the hint) and does not fall through to a BED speaker behind it.
 - The locked-object notice is now a large screen-space toast at the lower center of the view (also shown while hovering), in addition to the panel footer hint.
 - Fixed v41.8c startup exception in the toast overlay (a second Text component was added), which aborted UI/input setup and left the view controls broken.
-- Planned for the next update (not in this build): allow dragging ADM objects as a manual offset on top of their keyframe trajectory (option 2, owner 2026-12-23).
+- Planned for the next update (not in this build): allow dragging ADM objects as a manual offset on top of their keyframe trajectory (option 2).
 
 ## v41.7 — "Force all channels" disabled for Atmos/ADM (double-click override)
 - While an Atmos/ADM (object audio) file is playing, the "全声道 ALL CH" toggle is greyed out and labelled `ADM暂禁`: the global force-all preference is temporarily ignored for object audio. Clicking once shows a toast: "全景声模式下全声道按钮临时失效，再点一次强制开启（不一定生效）"; a second click within 4 s sets a per-file override (`已强制`) that reloads the file. Switching files clears the override.
@@ -88,7 +92,7 @@
 - ffprobe now reads Dolby Vision side data; for Dolby Vision Profile 5 sources (e.g. 飞驰人生3 4K DV) an on-screen notice is shown for 8 s: "杜比视界 Profile 5 片源：本播放器不解析 DV 色彩，画面可能偏色，建议换 HDR10/SDR 版本" (+ `[ST][Hint] Dolby Vision profile=5` log).
 
 ## v41.1 — A/V sync controls + hold video while progressive audio waits
-- Experiments panel: new "音画同步 A/V SYNC (ms)" slider (-300..+1000 ms, persisted as `avVideoLeadMs` in settings v12). Positive values advance the video picture relative to the audio clock — use it to compensate VLC's 4K60 display latency (owner measured roughly 0.4-0.7 s on 飞驰人生3 DV 4K60).
+- Experiments panel: new "音画同步 A/V SYNC (ms)" slider (-300..+1000 ms, persisted as `avVideoLeadMs` in settings v12). Positive values advance the video picture relative to the audio clock — use it to compensate VLC's 4K60 display latency (measured roughly 0.4-0.7 s on 4K60 HDR video).
 - When progressive audio is waiting for an undecoded segment (or finished/paused), the VLC video is now paused instead of running ahead, so resuming after a segment wait no longer leaves picture and sound out of sync.
 - Debug: `-stvidsnap` saves the current screen texture as PNG (colour diagnostics).
 

@@ -992,6 +992,7 @@ namespace SpatialTheater
             headMotionVal = UiKit.Label(root, "HeadMotionVal", "0.50", 12, 424, 598, 70, 28, UiKit.TextMain, TextAnchor.MiddleRight);
             headMotionBar.SetValue(SettingsStore.Current.headMotionStrength);
             headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
+            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 626, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
