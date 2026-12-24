@@ -7,6 +7,7 @@
 - Height / overhead speakers now aim at the listener (or the camera in follow mode) instead of facing forward.
 - Docs: README screenshots section; known limitation noted for the brief pop when switching tracks on the source player in virtual sound card mode (declick experiments were reverted because they degraded normal audio quality).
 - Removed temporary debug hotkeys (F6–F10) and diagnostic logging from release builds.
+- **Project branding**: renamed to **BinauralStudio** (formerly SpatialTheater) to reflect its core role as a headphone multichannel renderer / spatial audio processor. Technical identifiers (exe name, settings/cache paths, archive names) remain unchanged for now; they will be migrated together with the next major rename.
 
 ## v41.24 — Virtual sound card input (experimental)
 - EXPERIMENTS panel: new 「虚拟声卡 LINE IN（实验）」 row with 开启/关闭 and 换设备 buttons. Captures a Windows recording device (prefers `CABLE Output (VB-Audio Virtual Cable)`) through a bundled native WASAPI plugin (`staudioin.dll`, shared mode, float32 48 kHz stereo) and routes it into the normal AudioEngine as two live voices, so HRTF, room acoustics, EQ, bass management, master volume and A/B compare all apply. Route a music player to `CABLE Input` on the same virtual cable to listen through the theater pipeline.

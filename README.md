@@ -1,13 +1,15 @@
-# SpatialTheater
+# BinauralStudio
 
-> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.25_win64.zip`](https://github.com/jiangxiaobai-xb/SpatialTheater/releases/download/v41.25/SpatialTheater_v41.25_win64.zip)（约 445 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
-> 全部版本：[Releases](https://github.com/jiangxiaobai-xb/SpatialTheater/releases)
+> **BinauralStudio**（原 SpatialTheater）— 耳机多声道渲染器 / 空间音频处理器：把 5.1、7.1.4、Atmos、DTS:X 和实时音频流在耳机里还原成多声道现场。
+>
+> **下载即用（Windows x64 懒人包）**：[`SpatialTheater_v41.25_win64.zip`](https://github.com/jiangxiaobai-xb/BinauralStudio/releases/download/v41.25/SpatialTheater_v41.25_win64.zip)（约 445 MB，解压运行 `SpatialTheater.exe`；中文手册见仓库 [使用说明.md](使用说明.md)）  
+> 全部版本：[Releases](https://github.com/jiangxiaobai-xb/BinauralStudio/releases)
 >
 > 注：v41.8 及更早版本因开源协议合规问题暂不提供下载（仅保留更新日志）；请使用 v41.9 及之后版本。
 
-![SpatialTheater](docs/screenshots/main-theater.jpg)
+![BinauralStudio](docs/screenshots/main-theater.jpg)
 
-Windows / VR spatial-audio theater built with Unity 2022.3.
+Windows / VR spatial-audio renderer & processor built with Unity 2022.3: multichannel content (files or live input) rendered binaurally for headphones, with a 3D room, big screen lyrics/video and a live mixing/processing console.
 
 ## Screenshots
 
