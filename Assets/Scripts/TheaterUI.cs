@@ -58,6 +58,8 @@ namespace SpatialTheater
         UiToggle headMotionToggle;
         UiSlider headMotionBar;
         Text headMotionVal;
+        Text headMotionLevelText;
+        UiToggle abToggle;
 
         // ---- v40.2 key binding UI
         RectTransform keyOverlay;
@@ -927,6 +929,8 @@ namespace SpatialTheater
 
             UiKit.Label(root, "DirLabel", "声源方向  DIRECTIVITY", 14, 16, 42, 230, 34, UiKit.TextMain, TextAnchor.MiddleLeft);
             dirToggle = UiKit.Toggle(root, "DirToggle", 244, 46, SettingsStore.Current.sourceDirectivity, OnDirToggle);
+            UiKit.Label(root, "AbLabel", "A/B 原声↔空间化", 12, 310, 42, 170, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            abToggle = UiKit.Toggle(root, "AbToggle", 488, 45, SettingsStore.Current.abCompare, OnAbToggle);
 
             UiKit.Label(root, "DirWeightLabel", "指向性强度  WEIGHT", 13, 16, 86, 210, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
             dirWeightBar = UiKit.Slider(root, "DirWeightBar", 226, 86, 244, 30, 0f, 1f, OnDirWeight);
@@ -988,8 +992,10 @@ namespace SpatialTheater
             headMotionToggle = UiKit.Toggle(root, "HeadMotionToggle", 280, 558, SettingsStore.Current.headMotion, OnHeadMotionToggle);
             UiKit.Button(root, "DiagBtn", "声道诊断", 13, 392, 558, 152, 30, delegate { if (controller != null) { HideGuideOverlay(); controller.StartDiagnostic(); } });
             UiKit.Label(root, "HeadMotionStrengthLabel", "微动强度", 12, 16, 598, 90, 28, UiKit.TextDim, TextAnchor.MiddleLeft);
-            headMotionBar = UiKit.Slider(root, "HeadMotionBar", 116, 598, 300, 28, 0f, 1f, OnHeadMotionStrength);
-            headMotionVal = UiKit.Label(root, "HeadMotionVal", "0.50", 12, 424, 598, 70, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            headMotionBar = UiKit.Slider(root, "HeadMotionBar", 116, 598, 272, 28, 0f, 1f, OnHeadMotionStrength);
+            headMotionVal = UiKit.Label(root, "HeadMotionVal", "0.50", 11, 392, 598, 44, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            var hmlb = UiKit.Button(root, "HeadMotionLevel", "微动 标准", 12, 444, 598, 100, 28, OnHeadMotionLevelCycle);
+            headMotionLevelText = hmlb.transform.Find("Label").GetComponent<Text>();
             headMotionBar.SetValue(SettingsStore.Current.headMotionStrength);
             headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
             UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 626, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
@@ -1053,9 +1059,11 @@ namespace SpatialTheater
             if (dirPowerVal != null) dirPowerVal.text = d.directivityPower.ToString("0.0");
             if (avLeadBar != null) avLeadBar.SetValue(d.avVideoLeadMs);
             if (avLeadVal != null) avLeadVal.text = d.avVideoLeadMs.ToString("0");
+            if (abToggle != null) abToggle.SetOn(d.abCompare, false);
             if (headMotionToggle != null) headMotionToggle.SetOn(d.headMotion, false);
             if (headMotionBar != null && !headMotionBar.dragging) headMotionBar.SetValue(d.headMotionStrength);
             if (headMotionVal != null) headMotionVal.text = d.headMotionStrength.ToString("0.00");
+            RefreshHeadMotionLevel();
             RefreshRoomReflectUI();
         }
 
@@ -1078,7 +1086,37 @@ namespace SpatialTheater
             SettingsStore.Current.headMotionStrength = Mathf.Clamp01(v);
             SettingsStore.MarkDirty();
             if (headMotionVal != null) headMotionVal.text = SettingsStore.Current.headMotionStrength.ToString("0.00");
+            RefreshHeadMotionLevel();
             Debug.Log("[ST][HeadMotion] strength=" + SettingsStore.Current.headMotionStrength.ToString("0.00"));
+        }
+
+        static readonly float[] HeadMotionLevels = { 0.25f, 0.5f, 1f };
+        static readonly string[] HeadMotionLevelNames = { "轻", "标准", "明显" };
+        static int NearestHeadMotionLevel(float s)
+        {
+            int idx = 0; float best = float.MaxValue;
+            for (int i = 0; i < HeadMotionLevels.Length; i++) { float dd = Mathf.Abs(HeadMotionLevels[i] - s); if (dd < best) { best = dd; idx = i; } }
+            return idx;
+        }
+        void RefreshHeadMotionLevel()
+        {
+            if (headMotionLevelText != null)
+                headMotionLevelText.text = "微动 " + HeadMotionLevelNames[NearestHeadMotionLevel(SettingsStore.Current.headMotionStrength)];
+        }
+        void OnHeadMotionLevelCycle()
+        {
+            int idx = (NearestHeadMotionLevel(SettingsStore.Current.headMotionStrength) + 1) % HeadMotionLevels.Length;
+            SettingsStore.Current.headMotionStrength = HeadMotionLevels[idx];
+            SettingsStore.MarkDirty();
+            if (headMotionVal != null) headMotionVal.text = HeadMotionLevels[idx].ToString("0.00");
+            if (headMotionBar != null) headMotionBar.SetValue(HeadMotionLevels[idx]);
+            RefreshHeadMotionLevel();
+            Debug.Log("[ST][HeadMotion] level=" + HeadMotionLevelNames[idx] + " strength=" + HeadMotionLevels[idx].ToString("0.00"));
+        }
+        void OnAbToggle(bool v)
+        {
+            if (engine != null) engine.SetAbBypass(v);
+            if (abToggle != null) abToggle.SetOn(v, false);
         }
 
         void OpenMatPopup(int which)

@@ -1,5 +1,10 @@
 # Changelog
 
+## v41.19 — A/B compare + stronger head micro-motion
+- EXPERIMENTS panel: new 「A/B 原声↔空间化」 toggle — bypasses spatialization (no HRTF, room reflections, EQ or bass management) and plays a raw stereo downmix (FL/FR 1.0, center/surround/height 0.707, LFE dropped) on the same clock; toggle back to return to the full spatial render. Available in binaural output mode only (no keyboard shortcut).
+- Head micro-motion: amplitude upper bound raised 2.5x (up to ~±3° yaw / ±1.75° pitch / ±3.75 cm at strength 1.0) and a 「微动 轻 / 标准 / 明显」 cycle button added (strength 0.25 / 0.5 / 1.0); the strength slider still works.
+
+
 ## v41.18 — Experiments panel notice
 - EXPERIMENTS panel now includes a note: experimental features are tentative and may not take effect, or may not be clearly audible, depending on the source content, channel layout or playback device.
 

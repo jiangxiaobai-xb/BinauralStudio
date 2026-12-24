@@ -60,6 +60,8 @@ namespace SpatialTheater
         public bool masterMuted = false;
         public bool bassEnabled = false;
         public bool allChBassRouting = false; // force-all upmix: HPF satellites + send lows to LFE
+        public bool abBypass = false;         // v41.19: A/B compare — bypass spatialization, play raw stereo downmix
+        public bool AbSupported { get { return !SpeakerModeActive && !ambisonicMode; } }
         public bool followCamera = false;     // speakers move rigidly with the camera (relative field)
         bool followApplied = false;
         public float bassCrossover = 80f;
@@ -334,6 +336,7 @@ namespace SpatialTheater
             SettingsData st = SettingsStore.Current;
             rangeScale = Mathf.Clamp(st.rangeScale, RangeMin, RangeMax);
             allChBassRouting = st.forceAllChannels;
+            abBypass = st.abCompare && !SpeakerModeActive && !ambisonicMode;
             followCamera = st.speakerFollowCamera;
             reverbMix = Mathf.Clamp01(st.reverbMix);
 
@@ -468,9 +471,11 @@ namespace SpatialTheater
             }
 
             bassAcc.SampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : StreamingPcm.SampleRate;
+            // v41.19: A/B bypass state is applied by ApplyAbBypass (after all sources exist)
             // apply persisted "distance feel" (range) scaling
             ApplyRangeScale(false);
             ApplyReverb(true);
+            if (abBypass) ApplyAbBypass();
             if (eff != "binaural")
             {
                 try
@@ -632,7 +637,68 @@ namespace SpatialTheater
         public void ApplyVolume(Voice v)
         {
             if (v == null || v.src == null) return;
+            if (abBypass && AbSupported) { v.src.volume = AbGain(v); return; }
             v.src.volume = EffectiveGain(v.index);
+        }
+
+        // ---- v41.19: A/B compare (raw stereo downmix, no HRTF / reflections / EQ / bass management)
+        static bool AbIsCenter(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return true;
+            string n = name.ToUpperInvariant();
+            if (n == "C" || n == "FC" || n == "MONO") return true;
+            if (n.Contains("L") || n.Contains("R")) return false;
+            return true;
+        }
+        static float AbPan(string name)
+        {
+            if (AbIsCenter(name)) return 0f;
+            string n = name.ToUpperInvariant();
+            return n.Contains("L") ? -1f : 1f;
+        }
+        static float AbCoeff(string name)
+        {
+            string n = (name ?? "").ToUpperInvariant();
+            if (n == "L" || n == "R" || n == "FL" || n == "FR") return 1f;
+            return 0.70710678f;
+        }
+        float AbGain(Voice v)
+        {
+            if (v.info.isLfe || v.muted) return 0f;
+            return MasterGain * AbCoeff(v.info.name);
+        }
+        public void SetAbBypass(bool on)
+        {
+            if (on && !AbSupported) { on = false; Debug.LogWarning("[ST][AB] bypass not available in current output mode"); }
+            abBypass = on;
+            SettingsStore.Current.abCompare = on;
+            SettingsStore.MarkDirty();
+            bassEpoch++;
+            ApplyAbBypass();
+            Debug.Log("[ST][AB] compare bypass=" + (on ? "RAW-DOWNMIX" : "SPATIAL"));
+        }
+        public void ApplyAbBypass()
+        {
+            bool on = abBypass && AbSupported;
+            foreach (var v in voices)
+            {
+                if (v.proc != null) v.proc.enabled = !on;
+                if (v.sa != null) v.sa.enabled = !on;
+                if (v.src == null) continue;
+                if (on)
+                {
+                    v.src.spatialBlend = 0f; v.src.spatialize = false;
+                    v.src.panStereo = AbPan(v.info.name);
+                    v.src.volume = AbGain(v);
+                }
+                else
+                {
+                    v.src.spatialBlend = v.info.isLfe ? 0f : 1f;
+                    v.src.spatialize = !v.info.isLfe;
+                    v.src.panStereo = 0f;
+                    v.src.volume = EffectiveGain(v.index);
+                }
+            }
         }
 
         public void ApplyAllVolumes()
