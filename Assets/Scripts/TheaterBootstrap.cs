@@ -225,6 +225,7 @@ namespace SpatialTheater
             engine.masterMuted = st.masterMuted;
             engine.bassEnabled = st.bassManagement;
             engine.bassCrossover = st.bassCrossover;
+            engine.bassLfeTrim = Mathf.Pow(10f, Mathf.Clamp(st.bassTrimDb, 0f, 18f) / 20f);
             engine.reverbMix = Mathf.Clamp01(st.reverbMix);
             if (st.eqGainsDb != null && st.eqGainsDb.Length == AudioEngine.EqBandCount)
                 Array.Copy(st.eqGainsDb, engine.eqGainsDb, AudioEngine.EqBandCount);

@@ -81,6 +81,7 @@ namespace SpatialTheater
         Text masterLabel;
         UiToggle bassToggle;
         Text crossoverText;
+        Text bassLevelText;
         Text bassInfo;
         UiSlider rangeBar;
         Text rangeValText;
@@ -733,7 +734,9 @@ namespace SpatialTheater
             bassToggle = UiKit.Toggle(bassCard, "BassToggle", 158, 16, false, OnBassToggleValue);
             var cb = UiKit.Button(bassCard, "Crossover", "分频 80 Hz", 13, 222, 16, 130, 32, OnCrossoverCycle);
             crossoverText = cb.transform.Find("Label").GetComponent<Text>();
-            bassInfo = UiKit.Label(bassCard, "BassInfo", "", 12, 366, 0, 300, BassH, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var blb = UiKit.Button(bassCard, "BassLevel", "低音 标准", 13, 366, 16, 140, 32, OnBassLevelCycle);
+            bassLevelText = blb.transform.Find("Label").GetComponent<Text>();
+            bassInfo = UiKit.Label(bassCard, "BassInfo", "", 11, 514, 0, 160, BassH, UiKit.TextDim, TextAnchor.MiddleLeft);
             UiKit.Label(bassCard, "LyricsLabel", "歌词  LYRICS", 13, 676, 0, 168, BassH, UiKit.TextDim, TextAnchor.MiddleRight);
             lyricsToggle = UiKit.Toggle(bassCard, "LyricsToggle", 856, 16, SettingsStore.Current.showLyrics, OnLyricsToggleValue);
 
@@ -2047,6 +2050,19 @@ namespace SpatialTheater
             OnLyricsToggleValue(v);
         }
 
+        void OnBassLevelCycle()
+        {
+            if (engine == null) return;
+            float[] lv = AudioEngine.BassTrimLevelsDb;
+            float cur = SettingsStore.Current.bassTrimDb;
+            int idx = 0; float best = float.MaxValue;
+            for (int i = 0; i < lv.Length; i++) { float d = Mathf.Abs(lv[i] - cur); if (d < best) { best = d; idx = i; } }
+            idx = (idx + 1) % lv.Length;
+            engine.SetBassTrimDb(lv[idx]);
+            RefreshBassUI();
+            Debug.Log(string.Format("[ST][UI] bass level -> {0} {1:0}dB", AudioEngine.BassTrimNames[idx], lv[idx]));
+        }
+
         void RefreshBassUI()
         {
             if (engine == null) return;
@@ -2060,10 +2076,17 @@ namespace SpatialTheater
             if (crossTicks != null)
                 for (int i = 0; i < crossTicks.Length; i++)
                     crossTicks[i].color = i == gi ? UiKit.Accent : new Color(1f, 1f, 1f, 0.22f);
+            if (bassLevelText != null)
+            {
+                float cur = SettingsStore.Current.bassTrimDb;
+                int li = 0; float best = float.MaxValue;
+                for (int i = 0; i < AudioEngine.BassTrimLevelsDb.Length; i++) { float d = Mathf.Abs(AudioEngine.BassTrimLevelsDb[i] - cur); if (d < best) { best = d; li = i; } }
+                bassLevelText.text = "低音 " + AudioEngine.BassTrimNames[li] + " " + Mathf.RoundToInt(AudioEngine.BassTrimLevelsDb[li]) + "dB";
+            }
             if (bassInfo != null)
                 bassInfo.text = engine.bassEnabled
-                    ? (engine.HasLfe ? "非 LFE 低频汇总到 LFE（2 阶低通）" : "当前布局无 LFE 声道")
-                    : "关闭 · 各声道原样输出";
+                    ? (engine.HasLfe ? "低频汇总到 LFE" : "无 LFE 声道")
+                    : "各声道原样输出";
         }
 
         // ------------------------------------------------------------- panel placement

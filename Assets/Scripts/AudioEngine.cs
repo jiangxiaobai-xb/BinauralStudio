@@ -63,10 +63,13 @@ namespace SpatialTheater
         public bool followCamera = false;     // speakers move rigidly with the camera (relative field)
         bool followApplied = false;
         public float bassCrossover = 80f;
-        // LFE playback trim (cinema standard is +10 dB; we use +16 dB because low frequencies
-        // need extra SPL to be perceived equal-loudness on small speakers / headphones).
+        // LFE playback trim, user-selectable 轻/标准/重 = +4 / +10 / +16 dB
+        // (cinema standard is +10 dB; +16 dB compensates low-frequency equal-loudness on small
+        // speakers / headphones but can sound boomy, +4 dB tames it).
         // Applied to the whole LFE output (own LFE track + bass-management sum).
-        public float bassLfeTrim = 6.30957344f; // +16 dB
+        public static readonly float[] BassTrimLevelsDb = { 4f, 10f, 16f };
+        public static readonly string[] BassTrimNames = { "轻", "标准", "重" };
+        public float bassLfeTrim = 3.16227766f; // +10 dB default
 
         // 12-band full-range EQ (20 Hz .. 16 kHz), -12..+12 dB each
         public const int EqBandCount = 12;
@@ -861,6 +864,15 @@ namespace SpatialTheater
             }
             Debug.Log(string.Format("[ST][Speaker] follow camera -> {0} ({1} speakers, world-fixed={2})",
                 on ? "ON" : "OFF", voices.Count, on ? "no" : "yes"));
+        }
+
+        public void SetBassTrimDb(float db)
+        {
+            db = Mathf.Clamp(db, 0f, 18f);
+            bassLfeTrim = Mathf.Pow(10f, db / 20f);
+            SettingsStore.Current.bassTrimDb = db;
+            SettingsStore.MarkDirty();
+            Debug.Log(string.Format("[ST][Bass] lfeTrim={0:0.0}dB (x{1:0.00})", db, bassLfeTrim));
         }
 
         public void SetCrossover(float hz)

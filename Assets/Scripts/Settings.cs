@@ -32,12 +32,13 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 15;
+        public int version = 16;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
         public bool bassManagement = false;   // bass management enable
         public float bassCrossover = 80f;     // 60/80/100/120 Hz
+        public float bassTrimDb = 10f;        // LFE playback trim (dB): 轻 4 / 标准 10 / 重 16
         public float reverbMix = 0.45f;       // Steam Audio reflections mix 0..1 (45% default)
         public bool speakerVisible = true;    // show speaker boxes + labels (visual only)
         public bool speakerFollowCamera = false; // speakers move rigidly with the camera
@@ -293,7 +294,7 @@ namespace SpatialTheater
             if (string.IsNullOrEmpty(d.roomCeilingMat)) d.roomCeilingMat = "Plaster";
             if (d.lyricsSourceUrl == null) d.lyricsSourceUrl = "";
             d.headMotionStrength = Mathf.Clamp(d.headMotionStrength, 0f, 1f);
-            d.version = 15;
+            d.version = 16;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;
@@ -315,6 +316,8 @@ namespace SpatialTheater
             d.eqPosZ = Mathf.Clamp(d.eqPosZ, -4.3f, 2.7f);
             d.masterDb = Mathf.Clamp(d.masterDb, -40f, 0f);
             d.bassCrossover = Mathf.Clamp(d.bassCrossover, 40f, 200f);
+            if (d.version < 16 || float.IsNaN(d.bassTrimDb) || float.IsInfinity(d.bassTrimDb) || d.bassTrimDb <= 0f) d.bassTrimDb = 10f;
+            d.bassTrimDb = Mathf.Clamp(d.bassTrimDb, 0f, 18f);
             if (d.rangeScale < 0.05f) d.rangeScale = 1f;   // absent in older settings.json
             d.rangeScale = Mathf.Clamp(d.rangeScale, 0.4f, 1.6f);
             // forceAllChannels defaults to false when absent
@@ -375,6 +378,7 @@ namespace SpatialTheater
             sb.Append(" avLeadMs=").Append(d.avVideoLeadMs.ToString("0"));
             sb.Append(" bass=").Append(d.bassManagement ? "ON" : "OFF");
             sb.Append(" crossover=").Append(d.bassCrossover.ToString("0")).Append("Hz");
+            sb.Append(" bassTrim=").Append(d.bassTrimDb.ToString("0")).Append("dB");
             sb.Append(" range=").Append(d.rangeScale.ToString("0.00")).Append("x");
             sb.Append(" reverb=").Append(d.reverbMix.ToString("0.00"));
             sb.Append(" out=").Append(string.IsNullOrEmpty(d.outputMode) ? "binaural" : d.outputMode);

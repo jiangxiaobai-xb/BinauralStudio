@@ -8,7 +8,7 @@
 Windows / VR spatial-audio theater built with Unity 2022.3.
 
 - Decodes multichannel audio (FLAC / MP3 / AAC / AC3 / DTS / MKA / …) with ffmpeg, splits every channel onto its own streamed voice, and renders each voice at its speaker position with Steam Audio HRTF + reflections.
-- Bass management (12-detent crossover, LFE playback trim), 12-band full-range EQ, per-channel delay/trim, force-all-channels upmix, 3D room + ocean scenes, video playback, and a NetEase-style lyric page on the big screen.
+- Bass management (12-detent crossover, selectable LFE playback trim 轻/标准/重 = +4/+10/+16 dB), 12-band full-range EQ, per-channel delay/trim, force-all-channels upmix, 3D room + ocean scenes, video playback, and a NetEase-style lyric page on the big screen.
 - Output routing: binaural HRTF (default, any headphones/speakers) or real 5.1 / 7.1 speaker layouts (1:1 channel mapping onto a matching Windows audio endpoint, automatic fallback to binaural when the device is stereo).
 - Video via embedded **LibVLC 4 / vlc-unity** (mp4, mkv, ts, m2ts, HEVC, D3D11VA hardware decode; automatic fallback to Unity VideoPlayer) with **multi audio track** switching in the transport panel.
 - **Speaker placement mode**: drag speakers in 3D, fine 3-axis + yaw gizmo, positions/rotations persisted with automatic distance-delay recalculation; an experimental **source directivity** mode (speaker orientation affects sound via Steam Audio).

@@ -1,5 +1,9 @@
 # Changelog
 
+## v41.17 — Selectable bass level
+- BASS card: new 「低音 轻 / 标准 / 重」 cycle button controlling the LFE playback trim (+4 / +10 / +16 dB). Default is now 标准 (+10 dB, cinema standard); before this the trim was fixed at +16 dB, which could sound boomy on headphones and small speakers. Stored in settings as `bassTrimDb` (settings version 16; existing installs migrate to +10 dB).
+
+
 ## v41.16 — DTS / DTS:X support
 - DTS:X tracks (FFprobe profile `DTS-HD MA + DTS:X`) are detected and decoded through the open-source `harletty` CLI (bundled as a separate executable alongside FFmpeg/oadec): FFmpeg strips the DTS stream, harletty decodes it to DAMF (`.atmos` + CAF audio + metadata), and a new built-in converter projects the DAMF bed channels and object trajectories into ADM BWF so the existing ADM playback/export/UI pipeline handles 7.1.4 fixed heights and moving objects.
 - DTS:X exports are cached under `%TEMP%/SpatialTheater/dtsx/<hash>/adm.wav`; plain DTS / DTS-HD MA (non-spatial) keep the normal FFmpeg decode path.
