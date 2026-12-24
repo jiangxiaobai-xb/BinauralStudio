@@ -1,8 +1,12 @@
 # Changelog
 
+## v41.20 — Head micro-motion level is a multiplier
+- The 「微动 轻 / 标准 / 明显」 button now works as a multiplier on top of the strength slider (×0.5 / ×1 / ×2) instead of overwriting the slider value; the slider setting is preserved. Stored as `headMotionLevel` (settings version 18; existing installs default to 标准 ×1).
+
+
 ## v41.19 — A/B compare + stronger head micro-motion
 - EXPERIMENTS panel: new 「A/B 原声↔空间化」 toggle — bypasses spatialization (no HRTF, room reflections, EQ or bass management) and plays a raw stereo downmix (FL/FR 1.0, center/surround/height 0.707, LFE dropped) on the same clock; toggle back to return to the full spatial render. Available in binaural output mode only (no keyboard shortcut).
-- Head micro-motion: amplitude upper bound raised 2.5x (up to ~±3° yaw / ±1.75° pitch / ±3.75 cm at strength 1.0) and a 「微动 轻 / 标准 / 明显」 cycle button added (strength 0.25 / 0.5 / 1.0); the strength slider still works.
+- Head micro-motion: amplitude upper bound raised 2.5x (up to ~±3° yaw / ±1.75° pitch / ±3.75 cm at strength 1.0) and a 「微动 轻 / 标准 / 明显」 cycle button added (×0.5 / ×1 / ×2 multiplier on the strength slider).
 
 
 ## v41.18 — Experiments panel notice

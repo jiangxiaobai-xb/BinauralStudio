@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 17;
+        public int version = 18;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -116,6 +116,7 @@ namespace SpatialTheater
         // v41.15: experimental head micro-motion for binaural listening
         public bool headMotion = false;
         public float headMotionStrength = 0.5f;
+        public int headMotionLevel = 1;      // v41.20: multiplier preset 0=轻 x0.5, 1=标准 x1, 2=明显 x2
         // v14: first-run guide (auto channel diagnostic prompt) has been shown
         public bool firstRunDone = false;
     }
@@ -295,7 +296,9 @@ namespace SpatialTheater
             if (string.IsNullOrEmpty(d.roomCeilingMat)) d.roomCeilingMat = "Plaster";
             if (d.lyricsSourceUrl == null) d.lyricsSourceUrl = "";
             d.headMotionStrength = Mathf.Clamp(d.headMotionStrength, 0f, 1f);
-            d.version = 17;
+            if (d.version < 18) d.headMotionLevel = 1;
+            d.headMotionLevel = Mathf.Clamp(d.headMotionLevel, 0, 2);
+            d.version = 18;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

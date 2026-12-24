@@ -56,7 +56,8 @@ namespace SpatialTheater
             float s = Mathf.Clamp01(st.headMotionStrength);
             float t = Time.unscaledTime;
             const float kMotionAmp = 2.5f; // v41.19: raised upper bound (max ~±3° yaw / ±1.75° pitch / ±3.75 cm)
-            s *= kMotionAmp;
+            float lvlMult = st.headMotionLevel == 0 ? 0.5f : (st.headMotionLevel >= 2 ? 2f : 1f); // v41.20: level as multiplier on slider value
+            s *= kMotionAmp * lvlMult;
             // Sum of slow, incommensurate sines: smooth continuous micro-motion, no snaps.
             float yaw = (Mathf.Sin(t * 0.37f) * 0.6f + Mathf.Sin(t * 0.71f + 1.3f) * 0.35f) * 1.2f * s;
             float pitch = (Mathf.Sin(t * 0.29f + 2.1f) * 0.5f + Mathf.Sin(t * 0.53f) * 0.3f) * 0.7f * s;

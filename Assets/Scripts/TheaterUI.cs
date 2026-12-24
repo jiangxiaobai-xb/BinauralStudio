@@ -1090,28 +1090,23 @@ namespace SpatialTheater
             Debug.Log("[ST][HeadMotion] strength=" + SettingsStore.Current.headMotionStrength.ToString("0.00"));
         }
 
-        static readonly float[] HeadMotionLevels = { 0.25f, 0.5f, 1f };
+        static readonly float[] HeadMotionLevelMults = { 0.5f, 1f, 2f };
         static readonly string[] HeadMotionLevelNames = { "轻", "标准", "明显" };
-        static int NearestHeadMotionLevel(float s)
-        {
-            int idx = 0; float best = float.MaxValue;
-            for (int i = 0; i < HeadMotionLevels.Length; i++) { float dd = Mathf.Abs(HeadMotionLevels[i] - s); if (dd < best) { best = dd; idx = i; } }
-            return idx;
-        }
         void RefreshHeadMotionLevel()
         {
             if (headMotionLevelText != null)
-                headMotionLevelText.text = "微动 " + HeadMotionLevelNames[NearestHeadMotionLevel(SettingsStore.Current.headMotionStrength)];
+            {
+                int li = Mathf.Clamp(SettingsStore.Current.headMotionLevel, 0, 2);
+                headMotionLevelText.text = "微动 " + HeadMotionLevelNames[li] + " ×" + HeadMotionLevelMults[li].ToString("0.#");
+            }
         }
         void OnHeadMotionLevelCycle()
         {
-            int idx = (NearestHeadMotionLevel(SettingsStore.Current.headMotionStrength) + 1) % HeadMotionLevels.Length;
-            SettingsStore.Current.headMotionStrength = HeadMotionLevels[idx];
+            int idx = (Mathf.Clamp(SettingsStore.Current.headMotionLevel, 0, 2) + 1) % HeadMotionLevelNames.Length;
+            SettingsStore.Current.headMotionLevel = idx;
             SettingsStore.MarkDirty();
-            if (headMotionVal != null) headMotionVal.text = HeadMotionLevels[idx].ToString("0.00");
-            if (headMotionBar != null) headMotionBar.SetValue(HeadMotionLevels[idx]);
             RefreshHeadMotionLevel();
-            Debug.Log("[ST][HeadMotion] level=" + HeadMotionLevelNames[idx] + " strength=" + HeadMotionLevels[idx].ToString("0.00"));
+            Debug.Log("[ST][HeadMotion] level=" + HeadMotionLevelNames[idx] + " x" + HeadMotionLevelMults[idx].ToString("0.#"));
         }
         void OnAbToggle(bool v)
         {
