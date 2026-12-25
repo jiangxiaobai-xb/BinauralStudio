@@ -98,13 +98,13 @@ Shader "SpatialTheater/Sand"
                 float4 o_d1p = tex2D(_ST_Disp1, (wp + seaOff) / _ST_Lengths.y + 0.5);
                 float shoreW = -2.0 + 2.5 * (0.5 - 0.5 * cos(wp.x * 0.06)) + 0.6 * sin(wp.x * 0.19 + 0.5);
                 float shoreAtten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
-                float waveY = (o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten;
-                float wavePast = (o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten;
-                float waveRun = max(waveY, wavePast);            // run-up (high-water) line
+                // v42.9: exact ocean vertex height (crests clamped at -0.06 just like Ocean.shader vert)
+                float surfY = min((o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
+                float surfYp = min((o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
 
                 // height relative to the current surface and to the run-up line (hRun <= h)
-                float h = i.worldPos.y - _WaterLevel - waveY;
-                float hRun = i.worldPos.y - _WaterLevel - waveRun;
+                float h = i.worldPos.y - surfY;
+                float hRun = i.worldPos.y - max(surfY, surfYp);
                 // v42.7: swash history map (foam lingers for a few seconds after the water leaves)
                 float2 suv = (wp - _ST_SwashBox.xy) * _ST_SwashBox.zw;
                 float2 sw = tex2D(_ST_Swash, suv).rg;
@@ -147,9 +147,8 @@ Shader "SpatialTheater/Sand"
                 // fallback when the swash map is unavailable (shader missing): simple fading band
                 if (_ST_SwashOn < 0.5)
                 {
-                    float bandW = max(0.03, waveRun - waveY);
                     float inBand = smoothstep(aa, 0.05, h) * smoothstep(aa, 0.06, -hRun);
-                    foam = saturate(max(inBand * smoothstep(0.28, 0.72, n) * saturate((waveRun - waveY) / 0.10), foamEdge));
+                    foam = saturate(max(inBand * smoothstep(0.28, 0.72, n) * saturate((max(surfY, surfYp) - surfY) / 0.10), foamEdge));
                 }
 
 

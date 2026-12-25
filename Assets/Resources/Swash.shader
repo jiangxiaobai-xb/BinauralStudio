@@ -73,8 +73,12 @@ Shader "SpatialTheater/Swash"
                 float4 d1 = tex2D(_ST_Disp1, wp / _ST_Lengths.y + 0.5);
                 float shoreW = ShoreZ(wp.x);
                 float atten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
-                float waveY = (d0.y + d1.y * 0.35) * _ST_WaveAmp * atten;
-                float h = sandY - (_WaterLevel + waveY);   // < 0 = underwater
+                // v42.9: mirror the ocean mesh vertex exactly: y = displacement, crests clamped at -0.06
+                // (same as Ocean.shader vert) so the swash area stops where the water really stops,
+                // including when the user changes the wave-height multiplier.
+                float disp = (d0.y + d1.y * 0.35) * _ST_WaveAmp * atten;
+                float surfY = min(disp, -0.06);
+                float h = sandY - surfY;   // < 0 = underwater
 
                 float2 prev = tex2D(_Prev, i.uv).rg;
                 float flooded = smoothstep(0.012, -0.012, h);
