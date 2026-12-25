@@ -1,5 +1,11 @@
 # Changelog
 
+## v42.2 — 夜晚海面不再发白
+
+- 海面 shader（Ocean.shader）：泡沫亮度改随太阳高度衰减（`foamLight = lerp(0.16, 1.0, saturate(sunDir.y * 3.0))`），夜里泡沫不再亮白
+- TodMaterialAnimator 示例轨道：夜晚 `_FoamColor` 调暗（0.10,0.13,0.20）、`_FoamBias` 调到 0.52（夜里泡沫更少）
+- v42.1：海边平台允许摆位/上帝视角拖音箱；上帝视角拖拽改用观察相机平面
+
 ## v42 — Lightweight time-of-day (sky / sun / ambient / fog / material interpolation)
 - New built-in time-of-day system for the outdoor scenes (**海景窗 / 海上平台**; the indoor theater keeps its own lighting). A single hour value 0–24 h is interpolated between four keyframes (夜晚 / 黎明 / 正午 / 黄昏) with a smoothstep.
 - New procedural sky shader `SpatialTheater/TodSky` (`Assets/Resources/TodSky.shader`, no third-party code): gradient sky, sun disc + glow, stars at night, procedural clouds, driven by shared global shader parameters so no per-material wiring is needed.

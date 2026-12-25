@@ -125,12 +125,12 @@ namespace SpatialTheater
                 new Color(0.18f, 0.13f, 0.13f),
                 new Color(0.010f, 0.038f, 0.065f));
             AddColor("ocean.foam", oceanMat, "_FoamColor",
-                new Color(0.22f, 0.28f, 0.36f),
+                new Color(0.10f, 0.13f, 0.20f),
                 new Color(0.95f, 0.80f, 0.72f),
                 new Color(0.85f, 0.92f, 0.95f),
                 new Color(0.98f, 0.78f, 0.66f),
-                new Color(0.22f, 0.28f, 0.36f));
-            AddFloat("ocean.foamBias", oceanMat, "_FoamBias", 0.26f, 0.33f, 0.35f, 0.33f, 0.26f);
+                new Color(0.10f, 0.13f, 0.20f));
+            AddFloat("ocean.foamBias", oceanMat, "_FoamBias", 0.52f, 0.33f, 0.35f, 0.33f, 0.52f);
         }
     }
 }

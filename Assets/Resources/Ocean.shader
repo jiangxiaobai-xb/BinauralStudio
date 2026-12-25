@@ -156,7 +156,9 @@ Shader "SpatialTheater/Ocean"
                 float turb = tex2D(_Disp0, wp.xz / _Lengths.x + 0.5).a;
                 float foam = saturate((1.0 - turb) * 3.2 - _FoamBias);
                 foam = smoothstep(0.0, 0.85, foam) * saturate(1.0 - dist / 260.0);
-                col = lerp(col, _FoamColor.rgb * (0.55 + 0.45 * saturate(dot(N, sunDir) * 0.5 + 0.5)), foam * 0.85);
+                // v42.2: foam brightness follows the sun height so it does not glow white at night
+                float foamLight = lerp(0.16, 1.0, saturate(sunDir.y * 3.0));
+                col = lerp(col, _FoamColor.rgb * foamLight * (0.55 + 0.45 * saturate(dot(N, sunDir) * 0.5 + 0.5)), foam * 0.85);
 
                 // aerial fog into the horizon
                 float fog = 1.0 - exp(-dist * 0.0022);
