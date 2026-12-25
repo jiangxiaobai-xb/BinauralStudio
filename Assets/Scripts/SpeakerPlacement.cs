@@ -429,6 +429,7 @@ namespace SpatialTheater
                 if (on)
                 {
                     vis.manualBase = vis.BaseFacing();
+                    vis.manualFwdH = vis.HToTarget();
                     vis.manual = true;
                 }
                 else vis.manual = false;
@@ -799,8 +800,8 @@ namespace SpatialTheater
             {
                 var vis0 = v.go.GetComponentInChildren<SpeakerVisual>(true);
                 float yaw0 = vis0 != null ? vis0.yawOffset : 0f;
-                Quaternion b0 = vis0 != null && vis0.manual ? vis0.manualBase : (vis0 != null ? vis0.BaseFacing() : Quaternion.identity);
-                Vector3 fwd = b0 * Quaternion.Euler(0f, yaw0, 0f) * Vector3.forward;
+                // v42.18: horizontal aim (works for overhead speakers too; pitch axis = cross(up, fwdH))
+                Vector3 fwd = vis0 != null ? vis0.manualFwdH : Vector3.forward;
                 fwd.y = 0f;
                 if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
                 fwd.Normalize();

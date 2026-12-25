@@ -313,6 +313,7 @@ namespace SpatialTheater
         public float pitchOffset = 0f; // v42.16: placement gizmo pitch adjustment (degrees, + = tilt down)
         public bool manual;            // v42.16: placement mode freezes the auto-facing so the user can aim freely
         public Quaternion manualBase = Quaternion.identity;
+        public Vector3 manualFwdH = Vector3.forward; // v42.18: frozen horizontal aim (pitch axis reference)
 
         public void SetVisible(bool v)
         {
@@ -354,15 +355,44 @@ namespace SpatialTheater
             return transform.rotation;
         }
 
+        // v42.18: yaw is always about world up; pitch tilts the aim up/down around the horizontal
+        // right axis of the (yawed) horizontal aim. Works the same for ear-level and height speakers.
+        public static Quaternion Compose(Quaternion baseRot, float yaw, float pitch, Vector3 fwdH)
+        {
+            Quaternion q1 = Quaternion.Euler(0f, yaw, 0f) * baseRot;
+            fwdH.y = 0f;
+            if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
+            Vector3 r = Vector3.Cross(Vector3.up, fwdH.normalized);
+            return Quaternion.AngleAxis(pitch, r.normalized) * q1;
+        }
+
+        // horizontal direction from the speaker to the target (listener / camera)
+        public Vector3 HToTarget()
+        {
+            AudioEngine eng = AudioEngine.Instance;
+            Camera cam = Camera.main;
+            Vector3 target;
+            if (eng != null && eng.followCamera && cam != null)
+                target = cam.transform.position;
+            else
+                target = new Vector3(0f, RoomBuilder.ListenerHeight, 0f);
+            Vector3 to = target - transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude < 0.0001f) to = transform.forward;
+            to.y = 0f;
+            if (to.sqrMagnitude < 0.0001f) to = Vector3.forward;
+            return to.normalized;
+        }
+
         void LateUpdate()
         {
             if (manual)
             {
                 // v42.16: placement mode - no auto-facing; only the user's yaw / pitch offsets
-                transform.rotation = manualBase * Quaternion.Euler(pitchOffset, yawOffset, 0f);
+                transform.rotation = Compose(manualBase, yawOffset, pitchOffset, manualFwdH);
                 return;
             }
-            transform.rotation = BaseFacing() * Quaternion.Euler(pitchOffset, yawOffset, 0f);
+            transform.rotation = Compose(BaseFacing(), yawOffset, pitchOffset, HToTarget());
         }
     }
 

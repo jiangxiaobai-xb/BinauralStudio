@@ -261,7 +261,7 @@ namespace SpatialTheater
                         Vector3 toL = refPos - p;
                         toL.y = 0f;
                         if (toL.sqrMagnitude > 0.001f)
-                            v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(pitchOff, yawOff, 0f);
+                            v.go.transform.rotation = SpeakerVisual.Compose(Quaternion.LookRotation(toL.normalized, Vector3.up), yawOff, pitchOff, toL.normalized);
                     }
                 }
             }
@@ -850,7 +850,7 @@ namespace SpatialTheater
                     Vector3 toL = new Vector3(0f, RoomBuilder.ListenerHeight, 0f) - v.go.transform.position;
                     toL.y = 0f;
                     if (toL.sqrMagnitude > 0.001f)
-                        v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(pitchOff, yawOff, 0f);
+                        v.go.transform.rotation = SpeakerVisual.Compose(Quaternion.LookRotation(toL.normalized, Vector3.up), yawOff, pitchOff, toL.normalized);
                 }
                 else
                 {
