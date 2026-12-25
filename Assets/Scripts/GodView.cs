@@ -40,6 +40,7 @@ namespace SpatialTheater
         float savedYaw, savedPitch;
         bool hasSavedPose;
         float lookSens = 0.16f;
+        float lastReenter = -10f;   // v42.30: guard against placement exit loops while in god view
         // v42.20: look sensitivity comes from settings (editable in the keybindings tab)
         float LookSens { get { float v = SettingsStore.Current.godViewSens; return v > 0.001f ? v : 0.16f; } }
 
@@ -169,6 +170,9 @@ namespace SpatialTheater
                     placement.overrideCam = cam;
                     if (!placement.Active) placement.Enter();
                 }
+                // v42.30: god view always needs a free cursor (placement may fail to enter / leave it locked)
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
                 Debug.Log("[ST][God] entered god view");
             }
             else
@@ -213,6 +217,24 @@ namespace SpatialTheater
             if (Input.GetKeyDown(KeyCode.G)) SetActive(!active);
             if (rayTrace != null) rayTrace.Tick(active);
             if (!active) return;
+
+            // v42.30: fixes "cursor disappears in god view" — if placement mode was exited while god
+            // view is still active (ESC / P / engine.followCamera / reset), Exit() locks+hid the cursor
+            // and DesktopRig is input-disabled, so nothing would ever restore it. Re-enter placement
+            // (throttled) and force a free visible cursor every frame in god view.
+            if (placement == null) placement = FindObjectOfType<PlacementController>();
+            if (placement != null && !placement.Active && Time.unscaledTime - lastReenter > 0.5f)
+            {
+                lastReenter = Time.unscaledTime;
+                placement.overrideCam = cam;
+                if (placement.Enter()) Debug.Log("[ST][God] placement re-entered (cursor recovery)");
+            }
+            if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                Debug.Log("[ST][God] cursor recovered -> unlocked/visible");
+            }
 
             // v41.26: drag the ground camera marker directly (position only, rotation unchanged)
             bool overUi = UnityEngine.EventSystems.EventSystem.current != null &&
