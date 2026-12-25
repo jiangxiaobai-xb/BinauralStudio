@@ -469,6 +469,8 @@ namespace SpatialTheater
             {
                 AudioEngine.Voice gv = engine.voices[selectedIndex];
                 if (gv.go != null) gizmoRoot.transform.position = gv.go.transform.position;
+                // v42.14: keep the coordinate / yaw readout live while the gizmo is shown
+                UpdateGizmoHint(selectedIndex);
             }
 
             if (Input.GetKeyDown(KeyCode.Escape) && (ui == null || !ui.BrowserOpen))
@@ -882,6 +884,13 @@ namespace SpatialTheater
             engine.MoveSpeaker(draggingIndex, basePos, false);
         }
 
+        bool v_infoMovable(int idx)
+        {
+            if (idx < 0 || idx >= engine.voices.Count) return false;
+            AudioEngine.Voice v = engine.voices[idx];
+            return !(v.isObject && !SettingsStore.Current.admObjectOffsetDrag);
+        }
+
         void EndDrag(bool commit)
         {
             if (draggingIndex < 0) return;
@@ -889,7 +898,12 @@ namespace SpatialTheater
             draggingIndex = -1;
             dragIndex = -1;
             if (idx < 0 || idx >= engine.voices.Count) return;
-            if (commit) selectedIndex = idx;
+            if (commit)
+            {
+                selectedIndex = idx;
+                // v42.14: selecting a speaker shows the XYZ / yaw gizmo + readout automatically
+                if (v_infoMovable(idx)) ShowGizmo(idx);
+            }
             AudioEngine.Voice v = engine.voices[idx];
             if (commit)
             {
