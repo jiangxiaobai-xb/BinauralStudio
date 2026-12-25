@@ -744,7 +744,7 @@ namespace SpatialTheater
 
             UiKit.Label(sc, "FoamLabel", "浪花高度  FOAM", 15, 16, 192, 140, 36, UiKit.TextMain);
             foamBar = UiKit.Slider(sc, "FoamBar", 158, 192, 650, 36, -0.8f, 1.2f, OnFoamOffsetChanged);
-            foamValText = UiKit.Label(sc, "FoamVal", "0.50", 16, 820, 192, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
+            foamValText = UiKit.Label(sc, "FoamVal", "0.00", 16, 820, 192, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
             float fo0 = Mathf.Clamp(SettingsStore.Current.foamOffset, -0.8f, 1.2f);
             foamBar.SetValue(fo0);
             foamValText.text = fo0.ToString("0.00");

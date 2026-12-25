@@ -80,7 +80,8 @@ Shader "SpatialTheater/Swash"
                 // oceanRoot sits at y = _WaterLevel (-0.5); the vert shader clamps its (relative)
                 // displacement at -0.06 -> world surface = _WaterLevel + min(disp, -0.06)
                 float disp = (d0.y + d1.y * 0.35) * _ST_WaveAmp * atten;
-                float surfY = _WaterLevel + min(disp, -0.06) + _ST_SwashY;
+                // Ocean.shader vert clamps AFTER the object transform: world y = min(-0.5 + disp, -0.06)
+                float surfY = min(_WaterLevel + disp, -0.06) + _ST_SwashY;
                 float h = sandY - surfY;   // < 0 = underwater
 
                 float2 prev = tex2D(_Prev, i.uv).rg;

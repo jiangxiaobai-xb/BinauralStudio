@@ -1,5 +1,11 @@
 # Changelog
 
+## v42.12 — 浪花水线公式修正（钳制在物体变换之后）
+
+- 实测 Ocean 顶点：`wp = ObjToWorld(vertex)` 已含 oceanRoot 的 y=-0.5，之后才 `min(wp.y,-0.06)`
+  → 真实水面 = `min(_WaterLevel + disp, -0.06)`（此前 v42.10/11 写成 `_WaterLevel + min(disp,-0.06)`，整体偏低 0.5m，所以浪到峰顶时泡沫还在下面）
+- 浪花/湿地改回按真实波面计算；滑块默认归 0（Settings v21），仍可手动微调
+
 ## v42.11 — 浪花高度滑块
 
 - Spatial 卡片新增「浪花高度 FOAM」滑块（-0.8 ~ +1.2 m，默认 +0.50），实时调整白浪/湿地水线的世界高度偏移 `_ST_SwashY`
