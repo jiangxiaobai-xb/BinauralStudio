@@ -4,6 +4,42 @@ using UnityEngine.EventSystems;
 
 namespace SpatialTheater
 {
+    /// <summary>v42.22: where speaker boxes may be moved. On the seaside platform the range is
+    /// much wider (beach + sand + water side); indoors it stays inside the theater room.</summary>
+    public static class PlaceBounds
+    {
+        public static bool Ocean
+        {
+            get { return OceanScene.Instance != null && OceanScene.Instance.isOcean; }
+        }
+        public static float XMin { get { return Ocean ? -26f : -RoomBuilder.Width * 0.5f + 0.3f; } }
+        public static float XMax { get { return Ocean ? 26f : RoomBuilder.Width * 0.5f - 0.3f; } }
+        public static float YMin { get { return Ocean ? -0.55f : 0.25f; } }
+        public static float YMax { get { return Ocean ? 8f : RoomBuilder.Height - 0.2f; } }
+        public static float ZMin { get { return Ocean ? -8f : RoomBuilder.BackZ + 0.5f; } }
+        public static float ZMax { get { return Ocean ? 14f : RoomBuilder.FrontZ - 0.2f; } }
+
+        public static Vector3 ClampWorld(Vector3 p)
+        {
+            p.x = Mathf.Clamp(p.x, XMin, XMax);
+            p.y = Mathf.Clamp(p.y, YMin, YMax);
+            p.z = Mathf.Clamp(p.z, ZMin, ZMax);
+            return p;
+        }
+        // base (pre-rangeScale) bounds that let the scaled world position stay inside ClampWorld
+        public static Vector3 ClampBase(Vector3 p, float rangeScale)
+        {
+            float rs = Mathf.Max(0.01f, rangeScale);
+            Vector3 r = AudioEngine.ListenerReference;
+            Vector3 lo = r + (new Vector3(XMin, YMin, ZMin) - r) / rs;
+            Vector3 hi = r + (new Vector3(XMax, YMax, ZMax) - r) / rs;
+            p.x = Mathf.Clamp(p.x, lo.x, hi.x);
+            p.y = Mathf.Clamp(p.y, lo.y, hi.y);
+            p.z = Mathf.Clamp(p.z, lo.z, hi.z);
+            return p;
+        }
+    }
+
     /// <summary>Per-speaker saved world positions (base layout positions, before rangeScale).</summary>
     public static class SpeakerPlacement
     {
@@ -963,9 +999,7 @@ namespace SpatialTheater
                     float rs = Mathf.Max(0.01f, engine.rangeScale);
                     basePos = AudioEngine.ListenerReference + (worldTarget - AudioEngine.ListenerReference) / rs;
                 }
-                basePos.x = Mathf.Clamp(basePos.x, -4.2f, 4.2f);
-                basePos.y = Mathf.Clamp(basePos.y, 0.25f, 3.4f);
-                basePos.z = Mathf.Clamp(basePos.z, -4.15f, 2.75f);
+                basePos = PlaceBounds.ClampBase(basePos, engine.rangeScale);
                 engine.MoveSpeaker(gizmoDragVoice, basePos, false);
             }
             else if (gizmoDragAxis == 4)
@@ -1061,9 +1095,7 @@ namespace SpatialTheater
             float dist;
             if (!dragPlane.Raycast(new Ray(origin, dir), out dist)) return;
             Vector3 target = origin + dir * dist - dragOffset;
-            target.x = Mathf.Clamp(target.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
-            target.y = Mathf.Clamp(target.y, 0.25f, RoomBuilder.Height - 0.2f);
-            target.z = Mathf.Clamp(target.z, RoomBuilder.BackZ + 0.5f, RoomBuilder.FrontZ - 0.2f);
+            target = PlaceBounds.ClampWorld(target);
 
             AudioEngine.Voice v = engine.voices[draggingIndex];
             if (dragIsObject)

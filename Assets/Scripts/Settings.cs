@@ -254,9 +254,9 @@ namespace SpatialTheater
                     if (float.IsNaN(d.channelPosX[i]) || float.IsInfinity(d.channelPosX[i])) d.channelPosX[i] = 0f;
                     if (float.IsNaN(d.channelPosY[i]) || float.IsInfinity(d.channelPosY[i])) d.channelPosY[i] = 1.2f;
                     if (float.IsNaN(d.channelPosZ[i]) || float.IsInfinity(d.channelPosZ[i])) d.channelPosZ[i] = 0f;
-                    d.channelPosX[i] = Mathf.Clamp(d.channelPosX[i], -4.2f, 4.2f);
-                    d.channelPosY[i] = Mathf.Clamp(d.channelPosY[i], 0.25f, 3.4f);
-                    d.channelPosZ[i] = Mathf.Clamp(d.channelPosZ[i], -4.15f, 2.75f);
+                    d.channelPosX[i] = Mathf.Clamp(d.channelPosX[i], -26f, 26f);
+                    d.channelPosY[i] = Mathf.Clamp(d.channelPosY[i], -0.55f, 8f);
+                    d.channelPosZ[i] = Mathf.Clamp(d.channelPosZ[i], -8f, 14f);
                 }
             }
             // v10: per-speaker yaw

@@ -242,12 +242,7 @@ namespace SpatialTheater
                       .Append(basePos.y.ToString("F2")).Append(",").Append(basePos.z.ToString("F2")).Append(") ");
                 v.info.position = basePos;
                 Vector3 p = refPos + (basePos - refPos) * rangeScale;
-                if (!v.info.isLfe)
-                {
-                    p.x = Mathf.Clamp(p.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
-                    p.z = Mathf.Clamp(p.z, RoomBuilder.BackZ + 0.5f, RoomBuilder.FrontZ - 0.2f);
-                    p.y = Mathf.Clamp(p.y, 0.25f, RoomBuilder.Height - 0.2f);
-                }
+                if (!v.info.isLfe) p = PlaceBounds.ClampWorld(p);
                 v.scaledPos = p;
                 if (v.go != null)
                 {
@@ -807,10 +802,8 @@ namespace SpatialTheater
                 else
                 {
                     p = refPos + (basePos - refPos) * rangeScale;
-                    // keep virtual speakers inside the room so visuals/reflections stay sane
-                    p.x = Mathf.Clamp(p.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
-                    p.z = Mathf.Clamp(p.z, RoomBuilder.BackZ + 0.5f, RoomBuilder.FrontZ - 0.2f);
-                    p.y = Mathf.Clamp(p.y, 0.25f, RoomBuilder.Height - 0.2f);
+                    // keep virtual speakers inside the allowed area so visuals/reflections stay sane
+                    p = PlaceBounds.ClampWorld(p);
                 }
                 pos[i] = p;
                 v.scaledPos = p;
