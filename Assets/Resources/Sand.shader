@@ -98,21 +98,36 @@ Shader "SpatialTheater/Sand"
                 grass = lerp(grass, float3(0.98, 0.95, 0.72), flower * 0.9);
                 sand = lerp(sand, grass, grassMask);
 
-                // lapping foam at the waterline
+                // ---- shoreline foam (v42.4): two soft, noise-eroded lapping bands + fine bubbles
                 float t = _Time.y;
-                float lap = sin(wp.x * 0.35 + t * 0.7) * 0.12 + sin(wp.x * 0.11 - t * 0.45) * 0.18;
-                float foamLine = smoothstep(0.75, 0.0, abs(h - 0.06 - lap));
-                float foamNoise = fbm(wp * 1.3 + float2(t * 0.25, -t * 0.4));
-                float foam = saturate(foamLine * smoothstep(0.15, 0.55, foamNoise) * 2.6);
-                foam = max(foam, saturate(smoothstep(0.16, 0.0, abs(h - 0.04 - lap)) * 0.85));
+                float rim1 = sin(wp.x * 0.23 + t * 0.55) * 0.14 + sin(wp.x * 0.07 - t * 0.31 + 1.7) * 0.20;
+                float rim2 = sin(wp.x * 0.31 - t * 0.47 + 2.3) * 0.10 + sin(wp.x * 0.12 + t * 0.23) * 0.16;
+                float d1 = h - 0.085 - rim1;
+                float d2 = h - 0.20 - rim2;
+                float n1 = fbm(wp * float2(1.6, 2.4) + float2(t * 0.22, -t * 0.35));
+                float n2 = fbm(wp * 5.5 + float2(-t * 0.15, t * 0.28) + 7.3);
+                float n = n1 * 0.62 + n2 * 0.38;
+                float aa = max(fwidth(h), 0.015);
+                // main band: feathered, eroded by noise -> lacey, translucent instead of a solid stripe
+                float band1 = smoothstep(0.26 + aa, 0.02, abs(d1));
+                float lace1 = smoothstep(0.30, 0.68, n + (0.55 - abs(d1) * 1.6) * 0.30);
+                float foam1 = band1 * lace1;
+                // thin secondary swash line further up the sand
+                float band2 = smoothstep(0.13 + aa, 0.0, abs(d2));
+                float lace2 = smoothstep(0.44, 0.80, n2 + (0.45 - abs(d2) * 2.2) * 0.28);
+                float foam2 = band2 * lace2 * 0.5;
+                float foam = saturate(max(foam1, foam2));
+                // fade foam as it dries/further above the waterline
+                foam *= saturate(1.0 - smoothstep(0.22, 0.40, h));
 
                 float3 N = normalize(i.worldN);
                 float3 L = normalize(_WorldSpaceLightPos0.xyz);
                 float ndl = saturate(dot(N, L));
                 float3 light = _LightColor0.rgb * (0.25 + ndl * 0.85) + ShadeSH9(float4(N, 1)) * 0.6;
                 float3 lit = sand * light;
-                // v42.3: shoreline foam follows the scene light (was hardcoded white -> glowed at night)
-                lit = lerp(lit, float3(0.97, 0.99, 1.0) * light * 1.35, foam);
+                // v42.3/v42.4: foam is lit by the scene (no hardcoded white) and slightly translucent
+                float3 foamCol = lerp(float3(0.76, 0.83, 0.90), float3(0.95, 0.97, 1.0), saturate(n1 * 1.2));
+                lit = lerp(lit, foamCol * light * 1.25, foam * 0.8);
 
                 fixed4 o = fixed4(lit, 1);
                 UNITY_APPLY_FOG(i.fogCoord, o);
