@@ -359,10 +359,15 @@ namespace SpatialTheater
         // right axis of the (yawed) horizontal aim. Works the same for ear-level and height speakers.
         public static Quaternion Compose(Quaternion baseRot, float yaw, float pitch, Vector3 fwdH)
         {
-            Quaternion q1 = Quaternion.Euler(0f, yaw, 0f) * baseRot;
+            Quaternion qy = Quaternion.Euler(0f, yaw, 0f);
+            Quaternion q1 = qy * baseRot;
             fwdH.y = 0f;
             if (fwdH.sqrMagnitude < 0.0001f) fwdH = Vector3.forward;
-            Vector3 r = Vector3.Cross(Vector3.up, fwdH.normalized);
+            // v42.19: pitch axis must follow the *yawed* aim, not the original auto-centred direction
+            Vector3 fh = qy * fwdH.normalized;
+            fh.y = 0f;
+            if (fh.sqrMagnitude < 0.0001f) fh = Vector3.forward;
+            Vector3 r = Vector3.Cross(Vector3.up, fh.normalized);
             return Quaternion.AngleAxis(pitch, r.normalized) * q1;
         }
 
