@@ -31,6 +31,10 @@ Shader "SpatialTheater/Sand"
             sampler2D _ST_Disp0, _ST_Disp1;
             float4 _ST_Lengths;
             float _ST_WaveAmp;
+            // v42.7: persistent swash history map (R foam timer, G wet timer) + box mapping
+            sampler2D _ST_Swash;
+            float4 _ST_SwashBox;   // x0, z0, invW, invH
+            float _ST_SwashOn;
 
             struct v2f
             {
@@ -101,7 +105,12 @@ Shader "SpatialTheater/Sand"
                 // height relative to the current surface and to the run-up line (hRun <= h)
                 float h = i.worldPos.y - _WaterLevel - waveY;
                 float hRun = i.worldPos.y - _WaterLevel - waveRun;
-                float wet = smoothstep(0.85, 0.06, hRun);
+                // v42.7: swash history map (foam lingers for a few seconds after the water leaves)
+                float2 suv = (wp - _ST_SwashBox.xy) * _ST_SwashBox.zw;
+                float2 sw = tex2D(_ST_Swash, suv).rg;
+                float inSw = saturate(min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y)) * 300.0);
+                sw *= inSw;
+                float wet = max(smoothstep(0.85, 0.06, hRun), sw.g * 1.15);
                 float3 sand = lerp(_ColorDry.rgb * shade, _ColorWet.rgb * (0.8 + 0.25 * grain), wet);
 
                 // Sky-style soft green meadow inland (shore curve matches OceanScene.BeachShoreZ)
@@ -128,16 +137,20 @@ Shader "SpatialTheater/Sand"
                 float n = n1 * 0.62 + n2 * 0.38;
                 float aa = max(fwidth(h), 0.015);
 
-                float bandW = max(0.03, waveRun - waveY);        // how far the water has backed off
-                float recede = saturate((waveRun - waveY) / 0.10); // 0 = at crest / rising, 1 = fully receded
-                float x1 = saturate(h / bandW);                  // 0 at current waterline, 1 at run-up line
-                float inBand = smoothstep(aa, 0.05, h) * smoothstep(aa, 0.06, -hRun);
-                // bubble lace: denser near the run-up line where the wave paused, thinned out down-slope
-                float lace = smoothstep(0.28, 0.72, n + 0.35 * x1 - 0.25 * (1.0 - x1));
-                float foamRecede = inBand * lace * recede;
-                // thin wet edge right at the moving waterline (always there, subtle; stronger while rising)
-                float foamEdge = smoothstep(0.045 + aa, 0.0, abs(h)) * smoothstep(0.22, 0.58, n2) * (1.0 - 0.45 * recede) * 0.55;
-                float foam = saturate(max(foamRecede, foamEdge));
+                // v42.7: foam lives where the swash map's timer is still warm (water has just left),
+                // eroded by noise into a lacey pattern; a thin edge stays at the live waterline.
+                float foamHist = smoothstep(0.06, 0.55, sw.r);
+                float lace = smoothstep(0.26, 0.72, n + 0.40 * sw.r);
+                float foamHistLace = foamHist * lace * saturate(sw.r * 1.4);
+                float foamEdge = smoothstep(0.040 + aa, 0.0, abs(h)) * smoothstep(0.22, 0.58, n2) * 0.45;
+                float foam = saturate(max(foamHistLace, foamEdge));
+                // fallback when the swash map is unavailable (shader missing): simple fading band
+                if (_ST_SwashOn < 0.5)
+                {
+                    float bandW = max(0.03, waveRun - waveY);
+                    float inBand = smoothstep(aa, 0.05, h) * smoothstep(aa, 0.06, -hRun);
+                    foam = saturate(max(inBand * smoothstep(0.28, 0.72, n) * saturate((waveRun - waveY) / 0.10), foamEdge));
+                }
 
 
                 float3 N = normalize(i.worldN);

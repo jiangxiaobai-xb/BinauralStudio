@@ -45,6 +45,11 @@ namespace SpatialTheater
         float simTime = 0f;
 
         Material oceanMat, skyMat;
+        // v42.7: persistent swash/foam history map over the beach (R foam timer, G wet timer)
+        Material swashMat;
+        RenderTexture swashA, swashB;
+        int swashParity;
+        const float SwashX0 = -32f, SwashZ0 = -8f, SwashW = 64f, SwashH = 16f;
         Mesh mesh;
         Transform oceanRoot, platformRoot, roomRoot, sunT, sceneRoot, windowRoot;
         Light sun;
@@ -93,6 +98,7 @@ namespace SpatialTheater
             BuildTextures();
             InitSpectrum();
             BuildMaterial(oceanShader, skyShader);
+            BuildSwash();
             BuildOceanMesh();
             BuildPlatform();
             BuildSun();
@@ -204,6 +210,47 @@ namespace SpatialTheater
             cs.SetInt("_Seed", 1337);
             cs.SetTexture(kInit, "_H0W", h0);
             cs.Dispatch(kInit, N / 8, (N * Cascades) / 8, 1);
+        }
+
+        void BuildSwash()
+        {
+            Shader sh = Resources.Load<Shader>("Swash");
+            if (sh == null) sh = Shader.Find("SpatialTheater/Swash");
+            if (sh == null) { Debug.LogWarning("[ST][Ocean] Swash shader missing -> shoreline foam stays stateless"); return; }
+            swashMat = new Material(sh);
+            swashMat.SetVector("_Box", new Vector4(SwashX0, SwashZ0, SwashW, SwashH));
+            swashMat.SetFloat("_WaterLevel", -0.5f);
+            swashA = MakeSwashRT();
+            swashB = MakeSwashRT();
+            ClearRT(swashA, new Color(0f, 0f, 0f, 1f));
+            ClearRT(swashB, new Color(0f, 0f, 0f, 1f));
+            swashParity = 0;
+            Shader.SetGlobalTexture("_ST_Swash", swashA);
+            Shader.SetGlobalVector("_ST_SwashBox", new Vector4(SwashX0, SwashZ0, 1f / SwashW, 1f / SwashH));
+            Shader.SetGlobalFloat("_ST_SwashOn", 1f);
+        }
+
+        RenderTexture MakeSwashRT()
+        {
+            var rt = new RenderTexture(512, 256, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            rt.wrapMode = TextureWrapMode.Clamp;
+            rt.filterMode = FilterMode.Bilinear;
+            rt.useMipMap = false;
+            rt.autoGenerateMips = false;
+            rt.Create();
+            return rt;
+        }
+
+        void SwashStep()
+        {
+            if (swashMat == null) return;
+            RenderTexture src = swashParity == 0 ? swashA : swashB;
+            RenderTexture dst = swashParity == 0 ? swashB : swashA;
+            swashMat.SetTexture("_Prev", src);
+            swashMat.SetFloat("_Dt", Mathf.Clamp(Time.deltaTime, 0f, 0.1f));
+            Graphics.Blit(src, dst, swashMat);
+            swashParity ^= 1;
+            Shader.SetGlobalTexture("_ST_Swash", dst);
         }
 
         void BuildMaterial(Shader oceanShader, Shader skyShader)
@@ -937,12 +984,15 @@ namespace SpatialTheater
             Shader.SetGlobalTexture("_ST_Disp1", disp[1, parity]);
             Shader.SetGlobalVector("_ST_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
             Shader.SetGlobalFloat("_ST_WaveAmp", waveAmp);
+            SwashStep();
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
             if (disp != null) for (int c = 0; c < Cascades; c++) for (int p = 0; p < 2; p++) { if (disp[c, p] != null) disp[c, p].Release(); if (slope[c, p] != null) slope[c, p].Release(); }
+            if (swashA != null) swashA.Release();
+            if (swashB != null) swashB.Release();
             if (h0 != null) h0.Release();
             if (ping0 != null) ping0.Release();
             if (ping1 != null) ping1.Release();
