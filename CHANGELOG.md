@@ -1,5 +1,13 @@
 # Changelog
 
+## v42.10 — 修正水面高度来源（漏了 oceanRoot 的 y=-0.5）
+
+- 实测 disp 采样确认：Ocean 网格物体本身在 y=-0.5，顶点里钳制的 `-0.06` 是**相对位移**
+  → 真实水面 = `_WaterLevel + min(disp, -0.06)`
+- v42.9 误把 `min(disp,-0.06)` 当绝对高度，导致湿地/泡沫整体上移 0.5m、跑到平台上。
+- `Swash.shader`/`Sand.shader` 改为 `_WaterLevel + min(disp, -0.06)`；调浪高时两边都受同一钳制。
+- 新增 `-stdiagwave` 诊断参数（每秒输出岸线 disp 采样）。
+
 ## v42.9 — 湿地/浪花范围与真实海面完全一致
 
 - `Swash.shader`/`Sand.shader` 的水面高度改为完全照搬 Ocean 顶点：`surfY = min(disp, -0.06)`（含波峰钳制），不再用 `_WaterLevel=-0.5` + 未钳制的波高

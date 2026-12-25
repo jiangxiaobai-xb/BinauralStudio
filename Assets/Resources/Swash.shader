@@ -76,8 +76,10 @@ Shader "SpatialTheater/Swash"
                 // v42.9: mirror the ocean mesh vertex exactly: y = displacement, crests clamped at -0.06
                 // (same as Ocean.shader vert) so the swash area stops where the water really stops,
                 // including when the user changes the wave-height multiplier.
+                // oceanRoot sits at y = _WaterLevel (-0.5); the vert shader clamps its (relative)
+                // displacement at -0.06 -> world surface = _WaterLevel + min(disp, -0.06)
                 float disp = (d0.y + d1.y * 0.35) * _ST_WaveAmp * atten;
-                float surfY = min(disp, -0.06);
+                float surfY = _WaterLevel + min(disp, -0.06);
                 float h = sandY - surfY;   // < 0 = underwater
 
                 float2 prev = tex2D(_Prev, i.uv).rg;

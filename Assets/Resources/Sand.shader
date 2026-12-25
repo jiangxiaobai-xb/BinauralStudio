@@ -98,9 +98,10 @@ Shader "SpatialTheater/Sand"
                 float4 o_d1p = tex2D(_ST_Disp1, (wp + seaOff) / _ST_Lengths.y + 0.5);
                 float shoreW = -2.0 + 2.5 * (0.5 - 0.5 * cos(wp.x * 0.06)) + 0.6 * sin(wp.x * 0.19 + 0.5);
                 float shoreAtten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
-                // v42.9: exact ocean vertex height (crests clamped at -0.06 just like Ocean.shader vert)
-                float surfY = min((o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
-                float surfYp = min((o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
+                // v42.10: exact ocean vertex height: oceanRoot is at y=_WaterLevel(-0.5) and the
+                // vert shader clamps the relative displacement at -0.06
+                float surfY = _WaterLevel + min((o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
+                float surfYp = _WaterLevel + min((o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
 
                 // height relative to the current surface and to the run-up line (hRun <= h)
                 float h = i.worldPos.y - surfY;

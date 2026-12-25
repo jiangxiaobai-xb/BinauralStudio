@@ -925,9 +925,36 @@ namespace SpatialTheater
             SetScene(on ? "ocean" : "theater");
         }
 
+        // v42.9 diag: log actual disp samples near the shoreline (-stdiagwave)
+        bool diagWave;
+        float diagTimer;
+        Texture2D diagTex;
+        void SampleDisp(string tag, int cascade, float wx, float wz)
+        {
+            if (diagTex == null) diagTex = new Texture2D(1, 1, TextureFormat.RGBAHalf, false, true);
+            var rt = disp[cascade, parity];
+            float L = Lengths[cascade];
+            float u = Mathf.Repeat(wx / L + 0.5f, 1f), v = Mathf.Repeat(wz / L + 0.5f, 1f);
+            int px = Mathf.Clamp((int)(u * N), 0, N - 1), py = Mathf.Clamp((int)(v * N), 0, N - 1);
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            diagTex.ReadPixels(new Rect(px, py, 1, 1), 0, 0);
+            diagTex.Apply();
+            RenderTexture.active = prev;
+            Color c = diagTex.GetPixel(0, 0);
+            float shoreW = BeachShoreZ(wx);
+            float atten = Mathf.Lerp(0.18f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 32f, wz - shoreW)));
+            Debug.Log(string.Format("[ST][WaveDiag] {0} c{1} xz=({2:0.0},{3:0.0}) disp=({4:0.000},{5:0.000}) atten={6:0.00} sand={7:0.000} L={8:0}",
+                tag, cascade, wx, wz, c.r, c.g, atten, BeachHeight(wx, wz), L));
+        }
+
         void Update()
         {
             if (!(isOcean || isWindow) || cs == null) return;
+            if (!diagWave)
+            {
+                diagWave = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-stdiagwave") >= 0;
+            }
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             smoothDt = Mathf.Lerp(smoothDt, dt, 0.1f);
             simTime = (simTime + dt) % Loop;
@@ -985,6 +1012,17 @@ namespace SpatialTheater
             Shader.SetGlobalVector("_ST_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
             Shader.SetGlobalFloat("_ST_WaveAmp", waveAmp);
             SwashStep();
+            if (diagWave && (diagTimer += Time.unscaledDeltaTime) >= 1.0f)
+            {
+                diagTimer = 0f;
+                Debug.Log(string.Format("[ST][WaveDiag] waveAmp={0:0.00} shoreZ(0)={1:0.000}", waveAmp, BeachShoreZ(0f)));
+                SampleDisp("shore", 0, 0f, -1.7f);
+                SampleDisp("shore", 1, 0f, -1.7f);
+                SampleDisp("inland1m", 0, 0f, -2.7f);
+                SampleDisp("inland1m", 1, 0f, -2.7f);
+                SampleDisp("sea5m", 0, 0f, 3.3f);
+                SampleDisp("sea5m", 1, 0f, 3.3f);
+            }
         }
 
         void OnDestroy()
