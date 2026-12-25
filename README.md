@@ -31,6 +31,17 @@ Windows / VR spatial-audio renderer & processor built with Unity 2022.3: multich
 
 > **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics use the unofficial `music.163.com` endpoint; audio is decoded progressively in 15 s segments and cached under `%TEMP%\SpatialTheater` (16 GB LRU quota, most recent entry protected). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms. DTS:X (DTS-HD MA + DTS:X) is decoded via the bundled harletty CLI to DAMF and converted to ADM BWF. The following are the technical limits of the current pipeline: fixed 7.1.4 layouts play as four static height channels (no moving sources, since the bitstream carries no dynamic objects); object-based tracks play with their trajectories; non-standard files tagged with a custom `dtsx` codec (not a standard DTS bitstream) are not supported.
 
+## Experimental (off by default)
+
+![God-view reflection rays](docs/screenshots/god-view-rays.jpg)
+
+*God-view reflection rays (arrow mode) — 1st–2nd order specular paths from the speakers to the listener.*
+
+These features live under the **实验玩法 EXPERIMENTS** tab and are **off by default**. They are visual / analysis aids only: none of them touches the audio rendering path and they cost nothing when disabled.
+
+- **God-view acoustic ray tracing** (v42.26–v42.30): press `G` for the overhead observer camera; the separate **上帝视角声线 GOD-VIEW RAYS** panel toggles geometric reflection paths (image-source method, 1st–2nd order against the room walls / floor / ceiling, attenuated by the selected room materials), switches between *ripple* and *arrow* display, and an *always-show* mode. The selected / hovered speaker is highlighted (orange, 1–2 orders); other speakers that are actually carrying signal are drawn in cyan (1st order).
+- Source directivity (speaker orientation affects the sound), A/B bypass, ADM object drag offsets, binaural head micro-motion, virtual sound-card line input and the embedded web-browser panel.
+
 ## Run
 
 Download `SpatialTheater_v41.18_win64.zip`, unzip, run `SpatialTheater.exe`.
