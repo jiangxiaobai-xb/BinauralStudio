@@ -82,18 +82,26 @@ Shader "SpatialTheater/Sand"
                 float bands = sin(wp.y * 2.4 + rip * 6.0) * 0.5 + 0.5;
                 float shade = 0.86 + 0.10 * rip + 0.05 * bands + grain - 0.05;
 
-                // v42.5: real ocean wave height at this xz (same two cascades + shore attenuation as Ocean.shader)
+                // v42.6: real ocean wave height here (same 2 cascades + shore attenuation as Ocean.shader).
+                // Waves travel from sea (+z) to shore, so the seaward sample ~= where this point was a moment ago;
+                // the high-water mark of that window gives the run-up line.
                 float2 o_uv0 = wp / _ST_Lengths.x + 0.5;
                 float2 o_uv1 = wp / _ST_Lengths.y + 0.5;
                 float4 o_d0 = tex2D(_ST_Disp0, o_uv0);
                 float4 o_d1 = tex2D(_ST_Disp1, o_uv1);
+                float2 seaOff = float2(0.0, 2.5);
+                float4 o_d0p = tex2D(_ST_Disp0, (wp + seaOff) / _ST_Lengths.x + 0.5);
+                float4 o_d1p = tex2D(_ST_Disp1, (wp + seaOff) / _ST_Lengths.y + 0.5);
                 float shoreW = -2.0 + 2.5 * (0.5 - 0.5 * cos(wp.x * 0.06)) + 0.6 * sin(wp.x * 0.19 + 0.5);
                 float shoreAtten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
                 float waveY = (o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten;
+                float wavePast = (o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten;
+                float waveRun = max(waveY, wavePast);            // run-up (high-water) line
 
-                // wet band near / below the waterline (waterline follows the displaced wave surface)
+                // height relative to the current surface and to the run-up line (hRun <= h)
                 float h = i.worldPos.y - _WaterLevel - waveY;
-                float wet = smoothstep(0.85, 0.06, h);
+                float hRun = i.worldPos.y - _WaterLevel - waveRun;
+                float wet = smoothstep(0.85, 0.06, hRun);
                 float3 sand = lerp(_ColorDry.rgb * shade, _ColorWet.rgb * (0.8 + 0.25 * grain), wet);
 
                 // Sky-style soft green meadow inland (shore curve matches OceanScene.BeachShoreZ)
@@ -111,28 +119,26 @@ Shader "SpatialTheater/Sand"
                 grass = lerp(grass, float3(0.98, 0.95, 0.72), flower * 0.9);
                 sand = lerp(sand, grass, grassMask);
 
-                // ---- shoreline foam (v42.4): two soft, noise-eroded lapping bands + fine bubbles
+                // ---- shoreline foam (v42.6): appears on the sand the wave has just left behind
+                // (between the current waterline and the run-up line), i.e. while the water is receding;
+                // no white band while the wave is still rising.
                 float t = _Time.y;
-                // small residual swash on top of the real wave field (was the only motion before, now just a fine offset)
-                float rim1 = sin(wp.x * 0.23 + t * 0.55) * 0.05 + o_d1.y * _ST_WaveAmp * 0.35;
-                float rim2 = sin(wp.x * 0.31 - t * 0.47 + 2.3) * 0.04 + sin(wp.x * 0.12 + t * 0.23) * 0.06;
-                float d1 = h - 0.085 - rim1;
-                float d2 = h - 0.20 - rim2;
                 float n1 = fbm(wp * float2(1.6, 2.4) + float2(t * 0.22, -t * 0.35));
                 float n2 = fbm(wp * 5.5 + float2(-t * 0.15, t * 0.28) + 7.3);
                 float n = n1 * 0.62 + n2 * 0.38;
                 float aa = max(fwidth(h), 0.015);
-                // main band: feathered, eroded by noise -> lacey, translucent instead of a solid stripe
-                float band1 = smoothstep(0.26 + aa, 0.02, abs(d1));
-                float lace1 = smoothstep(0.30, 0.68, n + (0.55 - abs(d1) * 1.6) * 0.30);
-                float foam1 = band1 * lace1;
-                // thin secondary swash line further up the sand
-                float band2 = smoothstep(0.13 + aa, 0.0, abs(d2));
-                float lace2 = smoothstep(0.44, 0.80, n2 + (0.45 - abs(d2) * 2.2) * 0.28);
-                float foam2 = band2 * lace2 * 0.5;
-                float foam = saturate(max(foam1, foam2));
-                // fade foam as it dries/further above the waterline
-                foam *= saturate(1.0 - smoothstep(0.22, 0.40, h));
+
+                float bandW = max(0.03, waveRun - waveY);        // how far the water has backed off
+                float recede = saturate((waveRun - waveY) / 0.10); // 0 = at crest / rising, 1 = fully receded
+                float x1 = saturate(h / bandW);                  // 0 at current waterline, 1 at run-up line
+                float inBand = smoothstep(aa, 0.05, h) * smoothstep(aa, 0.06, -hRun);
+                // bubble lace: denser near the run-up line where the wave paused, thinned out down-slope
+                float lace = smoothstep(0.28, 0.72, n + 0.35 * x1 - 0.25 * (1.0 - x1));
+                float foamRecede = inBand * lace * recede;
+                // thin wet edge right at the moving waterline (always there, subtle; stronger while rising)
+                float foamEdge = smoothstep(0.045 + aa, 0.0, abs(h)) * smoothstep(0.22, 0.58, n2) * (1.0 - 0.45 * recede) * 0.55;
+                float foam = saturate(max(foamRecede, foamEdge));
+
 
                 float3 N = normalize(i.worldN);
                 float3 L = normalize(_WorldSpaceLightPos0.xyz);
