@@ -239,31 +239,14 @@ namespace SpatialTheater
             if (Input.GetKey(KeyCode.Space)) u += 1f;
             if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) u -= 1f;
 
-            if (shift)
+            // v42.21: Shift = speed boost for the god camera (it no longer moves the ground camera;
+            // drag the listener marker with the left mouse button instead)
+            if (h != 0f || v != 0f || u != 0f)
             {
-                // move the ground camera (position only, rotation unchanged)
-                if (rig != null && (h != 0f || v != 0f || u != 0f))
-                {
-                    Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
-                    Vector3 move = (yawRot * new Vector3(h, 0f, v)) + Vector3.up * u;
-                    if (move.sqrMagnitude > 1f) move.Normalize();
-                    Vector3 p = rig.transform.position + move * (3.0f * Time.unscaledDeltaTime);
-                    p.x = Mathf.Clamp(p.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
-                    p.z = Mathf.Clamp(p.z, RoomBuilder.BackZ + 0.4f, RoomBuilder.FrontZ - 0.4f);
-                    p.y = Mathf.Clamp(p.y, 0f, RoomBuilder.Height - 0.4f);
-                    rig.transform.position = p;
-                }
-            }
-            else
-            {
-                // move god camera in full 3D
-                if (h != 0f || v != 0f || u != 0f)
-                {
-                    Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
-                    Vector3 move = (yawRot * new Vector3(h, 0f, v)) + Vector3.up * u;
-                    if (move.sqrMagnitude > 1f) move.Normalize();
-                    cam.transform.position += move * (baseSpeed * Time.unscaledDeltaTime);
-                }
+                Quaternion yawRot = Quaternion.Euler(0f, yaw, 0f);
+                Vector3 move = (yawRot * new Vector3(h, 0f, v)) + Vector3.up * u;
+                if (move.sqrMagnitude > 1f) move.Normalize();
+                cam.transform.position += move * (baseSpeed * (shift ? 3.0f : 1.0f) * Time.unscaledDeltaTime);
             }
 
             // rotate god camera: RMB drag (cursor stays free for UI); arrow keys also work
