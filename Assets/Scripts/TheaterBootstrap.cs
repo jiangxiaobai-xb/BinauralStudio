@@ -20,6 +20,7 @@ namespace SpatialTheater
         public TheaterUI ui;
         public DesktopRig desktopRig;
         public GodView godView;
+        int cliTab = -1;   // v42.29: -tab=exp|mix|eq|trans|preset|tod|keys (for automated screenshots)
         public XRRig xrRig;
         public ModeSwitcher switcher;
         public ScreenSurface screen;
@@ -120,6 +121,13 @@ namespace SpatialTheater
                 else if (a == "-godraymode=1") st.godRayMode = 1;
                 else if (a == "-godrayalways") st.godRayAlways = true;
                 else if (a == "-godview") cliGodView = true;
+                else if (a == "-tab=exp") cliTab = 1;
+                else if (a == "-tab=mix") cliTab = 0;
+                else if (a == "-tab=eq") cliTab = 2;
+                else if (a == "-tab=trans") cliTab = 3;
+                else if (a == "-tab=preset") cliTab = 4;
+                else if (a == "-tab=tod") cliTab = 5;
+                else if (a == "-tab=keys") cliTab = 6;
             }
             if (st.godRayTrace) Debug.Log("[ST][Ray] -godray CLI -> ON mode=" + st.godRayMode);
 
@@ -264,6 +272,7 @@ namespace SpatialTheater
             var uiGo = new GameObject("TheaterUI");
             ui = uiGo.AddComponent<TheaterUI>();
             ui.Build(engine, this);
+            if (cliTab >= 0) ui.ShowTab(cliTab);
 
             // ---- v39: speaker placement mode controller (P key / SPATIAL card button)
             var pgo = new GameObject("PlacementController");

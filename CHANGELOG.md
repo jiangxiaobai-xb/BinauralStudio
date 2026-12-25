@@ -1,5 +1,11 @@
 # Changelog
 
+## v42.29 — 实验玩法：上帝视角声线独立面板
+
+- 「声线追踪 / 常显 / 模式」从 EXPERIMENTS 面板挪到独立面板「上帝视角声线 GOD-VIEW RAYS」（实验玩法标签页，EXPERIMENTS 右侧并排）
+- EXPERIMENTS 面板恢复原高度 800
+- 新增 CLI `-tab=exp|mix|eq|trans|preset|tod|keys`（自动截图/测试用）
+
 ## v42.28 — 声线追踪：常显开关 + 按实际有声声道显示
 
 - 实验玩法面板「上帝视角声线」行新增「常显」开关（`godRayAlways`，默认关）：开 = 忽略播放状态，所有非 LFE 音箱都显示 1 阶声线（选中/悬停仍橙色 1–2 阶）

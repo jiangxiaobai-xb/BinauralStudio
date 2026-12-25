@@ -49,6 +49,7 @@ namespace SpatialTheater
 
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
+        Canvas godRayCanvas;
         UiToggle dirToggle, admOffsetToggle, godRayToggle, godRayAlwaysToggle;
         Text godRayModeText;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
@@ -251,6 +252,7 @@ namespace SpatialTheater
             BuildPresetPanel();
             BuildTodPanel();
             BuildExpPanel();
+            BuildGodRayPanel();
             BuildConsoleNav();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
@@ -554,6 +556,7 @@ namespace SpatialTheater
             {
                 SetCanvasActive(mixerCanvas, t == TabMix || t == TabKeys);
                 SetCanvasActive(expCanvas, t == TabExp);
+                SetCanvasActive(godRayCanvas, t == TabExp);
                 SetCanvasActive(eqCanvas, t == TabEqCross);
                 SetCanvasActive(crossCanvas, t == TabEqCross);
                 SetCanvasActive(transportCanvas, t == TabTransQueue);
@@ -602,12 +605,13 @@ namespace SpatialTheater
             // main mixer visual body is 1000x660 (canvas root is 940 tall to host key overlay)
             mixerCanvas.transform.SetPositionAndRotation(
                 consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -470f * 0.0016f, 0f), consoleRot);
-            Canvas[] subs = { expCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas, todCanvas };
+            Canvas[] subs = { expCanvas, godRayCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas, todCanvas };
             for (int i = 0; i < subs.Length; i++)
             {
                 if (subs[i] == null) continue;
                 float ox = 0f, oy = 0f;
                 if (subs[i] == crossCanvas) ox = 490f;                 // 均衡 470 + 20 gap, side by side
+                else if (subs[i] == godRayCanvas) ox = 580f;            // 实验玩法 560 + 20 gap, side by side
                 else if (subs[i] == queueCanvas) oy = 194f;             // transport 182 + 12 gap, stacked
                 subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], consoleAnchor, consoleRot, ox, oy), consoleRot);
             }
@@ -1071,7 +1075,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 860f;
+            const float W = 560f, H = 800f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -1182,15 +1186,7 @@ namespace SpatialTheater
             lineGainVal = UiKit.Label(root, "LineGainVal", "0.0 dB", 11, 440, 738, 104, 28, UiKit.TextMain, TextAnchor.MiddleRight);
             lineGainBar.SetValue(SettingsStore.Current.lineInputDb);
             lineGainVal.text = SettingsStore.Current.lineInputDb.ToString("0.0") + " dB";
-            // ---- v42.26: god-view reflection ray visualisation (experimental, phase A)
-            UiKit.Label(root, "GodRayLabel", "上帝视角声线 GOD-VIEW RAYS", 13, 16, 782, 244, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
-            godRayToggle = UiKit.Toggle(root, "GodRayToggle", 262, 782, SettingsStore.Current.godRayTrace, OnGodRayToggle);
-            UiKit.Label(root, "GodRayAlwaysLabel", "常显", 13, 328, 782, 36, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            godRayAlwaysToggle = UiKit.Toggle(root, "GodRayAlwaysToggle", 368, 782, SettingsStore.Current.godRayAlways, OnGodRayAlwaysToggle);
-            var grb = UiKit.Button(root, "GodRayModeBtn", "", 12, 432, 782, 112, 30, OnGodRayModeCycle);
-            godRayModeText = grb.transform.Find("Label").GetComponent<Text>();
-            RefreshGodRayUI();
-            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 826, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 770, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
@@ -1290,6 +1286,31 @@ namespace SpatialTheater
             if (headMotionVal != null) headMotionVal.text = d.headMotionStrength.ToString("0.00");
             RefreshHeadMotionLevel();
             RefreshRoomReflectUI();
+            RefreshGodRayUI();
+        }
+
+        // ---- v42.29: standalone GOD-VIEW RAYS panel (TabExp, right of EXPERIMENTS)
+        void BuildGodRayPanel()
+        {
+            const float W = 560f, H = 172f;
+            SettingsData pst = SettingsStore.Current;
+            godRayCanvas = UiKit.WorldCanvas("GodRayCanvas", new Vector3(0f, 1.3f, -1.55f),
+                Quaternion.Euler(12f, 180f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)godRayCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            AddDragHandle(root, godRayCanvas, W - 30f, 30f);
+            UiKit.Label(root, "Title", "上帝视角声线  GOD-VIEW RAYS", 12, 16, 6, 320, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+
+            UiKit.Label(root, "RayOnLabel", "声线追踪", 14, 16, 44, 100, 34, UiKit.TextMain, TextAnchor.MiddleLeft);
+            godRayToggle = UiKit.Toggle(root, "GodRayToggle", 118, 46, SettingsStore.Current.godRayTrace, OnGodRayToggle);
+            UiKit.Label(root, "GodRayAlwaysLabel", "常显", 13, 196, 44, 60, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            godRayAlwaysToggle = UiKit.Toggle(root, "GodRayAlwaysToggle", 256, 46, SettingsStore.Current.godRayAlways, OnGodRayAlwaysToggle);
+            var grb = UiKit.Button(root, "GodRayModeBtn", "", 12, 356, 46, 188, 32, OnGodRayModeCycle);
+            godRayModeText = grb.transform.Find("Label").GetComponent<Text>();
+
+            UiKit.Label(root, "RayInfo1", "几何声学示意（镜像源法）：音箱 → 墙面/地面/天花镜面反射（1–2 阶）→ 听者（地面相机）", 11, 16, 96, W - 32, 22, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(root, "RayInfo2", "橙色 = 选中/悬停声道（1–2 阶）· 青色 = 当前实际发声的其他声道（1 阶）· 常显 = 忽略播放状态显示全部音箱", 11, 16, 120, W - 32, 34, UiKit.TextFaint, TextAnchor.MiddleLeft);
             RefreshGodRayUI();
         }
 
@@ -1689,6 +1710,7 @@ namespace SpatialTheater
             {
                 SetCanvasActive(mixerCanvas, false);
                 SetCanvasActive(expCanvas, false);
+                SetCanvasActive(godRayCanvas, false);
                 SetCanvasActive(eqCanvas, false);
                 SetCanvasActive(crossCanvas, false);
                 SetCanvasActive(transportCanvas, false);
@@ -2747,6 +2769,7 @@ namespace SpatialTheater
             {
                 SetCanvasActive(mixerCanvas, false);
                 SetCanvasActive(expCanvas, false);
+                SetCanvasActive(godRayCanvas, false);
                 SetCanvasActive(eqCanvas, false);
                 SetCanvasActive(crossCanvas, false);
                 SetCanvasActive(transportCanvas, false);
