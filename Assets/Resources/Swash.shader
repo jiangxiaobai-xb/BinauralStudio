@@ -29,6 +29,7 @@ Shader "SpatialTheater/Swash"
             sampler2D _ST_Disp0, _ST_Disp1;
             float4 _ST_Lengths;
             float _ST_WaveAmp;
+            float _ST_SwashY;
 
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
 
@@ -79,7 +80,7 @@ Shader "SpatialTheater/Swash"
                 // oceanRoot sits at y = _WaterLevel (-0.5); the vert shader clamps its (relative)
                 // displacement at -0.06 -> world surface = _WaterLevel + min(disp, -0.06)
                 float disp = (d0.y + d1.y * 0.35) * _ST_WaveAmp * atten;
-                float surfY = _WaterLevel + min(disp, -0.06);
+                float surfY = _WaterLevel + min(disp, -0.06) + _ST_SwashY;
                 float h = sandY - surfY;   // < 0 = underwater
 
                 float2 prev = tex2D(_Prev, i.uv).rg;

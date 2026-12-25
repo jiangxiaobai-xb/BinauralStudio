@@ -1,5 +1,10 @@
 # Changelog
 
+## v42.11 — 浪花高度滑块
+
+- Spatial 卡片新增「浪花高度 FOAM」滑块（-0.8 ~ +1.2 m，默认 +0.50），实时调整白浪/湿地水线的世界高度偏移 `_ST_SwashY`
+- 偏移同时作用于 Swash 历史图与 Sand 着色器；写入 settings（`foamOffset`，Settings v20）重启保留
+
 ## v42.10 — 修正水面高度来源（漏了 oceanRoot 的 y=-0.5）
 
 - 实测 disp 采样确认：Ocean 网格物体本身在 y=-0.5，顶点里钳制的 `-0.06` 是**相对位移**

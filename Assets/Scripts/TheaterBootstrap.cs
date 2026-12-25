@@ -394,6 +394,7 @@ namespace SpatialTheater
                 if (!OceanScene.IsValidScene(sm)) sm = "theater";
                 oceanScene.SetScene(sm, false);
                 oceanScene.SetWaveAmp(SettingsStore.Current.waveHeight);
+                oceanScene.SetFoamOffset(SettingsStore.Current.foamOffset);
                 Debug.Log("[ST][Scene] start scene=" + sm);
             }
         }

@@ -31,6 +31,7 @@ Shader "SpatialTheater/Sand"
             sampler2D _ST_Disp0, _ST_Disp1;
             float4 _ST_Lengths;
             float _ST_WaveAmp;
+            float _ST_SwashY;   // v42.11: user slider offset for foam/wet waterline
             // v42.7: persistent swash history map (R foam timer, G wet timer) + box mapping
             sampler2D _ST_Swash;
             float4 _ST_SwashBox;   // x0, z0, invW, invH
@@ -100,8 +101,8 @@ Shader "SpatialTheater/Sand"
                 float shoreAtten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
                 // v42.10: exact ocean vertex height: oceanRoot is at y=_WaterLevel(-0.5) and the
                 // vert shader clamps the relative displacement at -0.06
-                float surfY = _WaterLevel + min((o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
-                float surfYp = _WaterLevel + min((o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06);
+                float surfY = _WaterLevel + min((o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06) + _ST_SwashY;
+                float surfYp = _WaterLevel + min((o_d0p.y + o_d1p.y * 0.35) * _ST_WaveAmp * shoreAtten, -0.06) + _ST_SwashY;
 
                 // height relative to the current surface and to the run-up line (hRun <= h)
                 float h = i.worldPos.y - surfY;

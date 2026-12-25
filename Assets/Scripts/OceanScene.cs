@@ -18,6 +18,7 @@ namespace SpatialTheater
         float shortFade = 0.04f, capFade = 0.08f, waveScale = 1f, swellScale = 0.35f, swellWind = 7f, swellDir = -15f;
         float swellFetch = 900f, swellSwell = 0.6f, choppiness = 0.85f, foamRecovery = 0.7f;
         public float waveAmp = 0.31f; // 0.15..1.5 user wave-height multiplier
+        public float foamOffset = 0.50f; // v42.11: vertical offset (m) of the foam/wet waterline
 
         // "theater" | "window" (indoor + glass facade + ocean outside) | "ocean" (open platform)
         public string sceneMode = "theater";
@@ -816,6 +817,14 @@ namespace SpatialTheater
             sunT = go.transform;
         }
 
+        public void SetFoamOffset(float v)
+        {
+            foamOffset = Mathf.Clamp(v, -0.8f, 1.2f);
+            Shader.SetGlobalFloat("_ST_SwashY", foamOffset);
+            SettingsStore.Current.foamOffset = foamOffset;
+            SettingsStore.MarkDirty();
+        }
+
         public void SetWaveAmp(float v)
         {
             waveAmp = Mathf.Clamp(v, 0.15f, 1.5f);
@@ -1011,6 +1020,7 @@ namespace SpatialTheater
             Shader.SetGlobalTexture("_ST_Disp1", disp[1, parity]);
             Shader.SetGlobalVector("_ST_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
             Shader.SetGlobalFloat("_ST_WaveAmp", waveAmp);
+            Shader.SetGlobalFloat("_ST_SwashY", foamOffset);
             SwashStep();
             if (diagWave && (diagTimer += Time.unscaledDeltaTime) >= 1.0f)
             {
