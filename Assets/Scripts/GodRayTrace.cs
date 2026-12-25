@@ -262,8 +262,8 @@ namespace SpatialTheater
 
             int hi = placement != null ? placement.selectedIndex : -1;
             if (hi < 0 && placement != null) hi = placement.hoverIndex;
-            if (hi < 0 && SettingsStore.Current.selectedChannel >= 0 && SettingsStore.Current.selectedChannel < engine.voices.Count)
-                hi = SettingsStore.Current.selectedChannel;
+            // v42.27: no fallback to settings.selectedChannel — with nothing selected/hovered
+            // only the speakers that are actually playing are drawn (no default FL highlight)
             if (hi >= engine.voices.Count) hi = -1;
 
             int capDots = mode == 1 ? MaxDots : 0;
