@@ -1,5 +1,9 @@
 # Changelog
 
+## v42.12.1 — 浪花滑块定标
+
+- owner 实测满意值：`foamOffset = 0.0398`（浪高 0.404）→ 默认值改为 `0.04`（Settings 默认 / OceanScene 字段）
+
 ## v42.12 — 浪花水线公式修正（钳制在物体变换之后）
 
 - 实测 Ocean 顶点：`wp = ObjToWorld(vertex)` 已含 oceanRoot 的 y=-0.5，之后才 `min(wp.y,-0.06)`

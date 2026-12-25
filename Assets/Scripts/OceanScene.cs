@@ -18,7 +18,7 @@ namespace SpatialTheater
         float shortFade = 0.04f, capFade = 0.08f, waveScale = 1f, swellScale = 0.35f, swellWind = 7f, swellDir = -15f;
         float swellFetch = 900f, swellSwell = 0.6f, choppiness = 0.85f, foamRecovery = 0.7f;
         public float waveAmp = 0.31f; // 0.15..1.5 user wave-height multiplier
-        public float foamOffset = 0.00f; // v42.11: vertical offset (m) of the foam/wet waterline
+        public float foamOffset = 0.04f; // v42.11: vertical offset (m) of the foam/wet waterline
 
         // "theater" | "window" (indoor + glass facade + ocean outside) | "ocean" (open platform)
         public string sceneMode = "theater";
