@@ -310,6 +310,9 @@ namespace SpatialTheater
     {
         public bool Visible = true;
         public float yawOffset = 0f;   // v40.2: placement gizmo yaw adjustment (degrees)
+        public float pitchOffset = 0f; // v42.16: placement gizmo pitch adjustment (degrees, + = tilt down)
+        public bool manual;            // v42.16: placement mode freezes the auto-facing so the user can aim freely
+        public Quaternion manualBase = Quaternion.identity;
 
         public void SetVisible(bool v)
         {
@@ -321,7 +324,8 @@ namespace SpatialTheater
         // home rotation: with "follow camera" ON face the live camera, otherwise face the
         // listener / initial camera center. Setting world rotation also avoids inheriting the
         // speaker root's directivity rotation (which previously doubled the visual yaw).
-        void LateUpdate()
+        // v42.16: base orientation (auto-facing) without user offsets
+        public Quaternion BaseFacing()
         {
             AudioEngine eng = AudioEngine.Instance;
             Camera cam = Camera.main;
@@ -340,13 +344,25 @@ namespace SpatialTheater
                 {
                     Vector3 dir = to.normalized;
                     Vector3 up = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.98f ? Vector3.forward : Vector3.up;
-                    transform.rotation = Quaternion.LookRotation(dir, up) * Quaternion.Euler(0f, yawOffset, 0f);
+                    return Quaternion.LookRotation(dir, up);
                 }
-                return;
+                return transform.rotation;
             }
             to.y = 0f;
             if (to.sqrMagnitude > 0.0001f)
-                transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up) * Quaternion.Euler(0f, yawOffset, 0f);
+                return Quaternion.LookRotation(to.normalized, Vector3.up);
+            return transform.rotation;
+        }
+
+        void LateUpdate()
+        {
+            if (manual)
+            {
+                // v42.16: placement mode - no auto-facing; only the user's yaw / pitch offsets
+                transform.rotation = manualBase * Quaternion.Euler(pitchOffset, yawOffset, 0f);
+                return;
+            }
+            transform.rotation = BaseFacing() * Quaternion.Euler(pitchOffset, yawOffset, 0f);
         }
     }
 

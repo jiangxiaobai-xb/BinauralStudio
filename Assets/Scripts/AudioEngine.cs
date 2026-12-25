@@ -257,10 +257,11 @@ namespace SpatialTheater
                     {
                         SpeakerVisual vis = v.go.GetComponentInChildren<SpeakerVisual>(true);
                         float yawOff = vis != null ? vis.yawOffset : 0f;
+                        float pitchOff = vis != null ? vis.pitchOffset : 0f;
                         Vector3 toL = refPos - p;
                         toL.y = 0f;
                         if (toL.sqrMagnitude > 0.001f)
-                            v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                            v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(pitchOff, yawOff, 0f);
                     }
                 }
             }
@@ -843,12 +844,13 @@ namespace SpatialTheater
                 bool use = on && !v.info.isLfe;
                 SpeakerVisual vis = use ? v.go.GetComponentInChildren<SpeakerVisual>(true) : null;
                 float yawOff = vis != null ? vis.yawOffset : 0f;
+                float pitchOff = vis != null ? vis.pitchOffset : 0f;
                 if (use)
                 {
                     Vector3 toL = new Vector3(0f, RoomBuilder.ListenerHeight, 0f) - v.go.transform.position;
                     toL.y = 0f;
                     if (toL.sqrMagnitude > 0.001f)
-                        v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(0f, yawOff, 0f);
+                        v.go.transform.rotation = Quaternion.LookRotation(toL.normalized, Vector3.up) * Quaternion.Euler(pitchOff, yawOff, 0f);
                 }
                 else
                 {

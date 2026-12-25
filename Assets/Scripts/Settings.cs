@@ -104,6 +104,7 @@ namespace SpatialTheater
         public float[] channelPosZ = new float[0];
         // v40.2: per-speaker visual yaw (degrees), parallel to channelPosNames.
         public float[] channelRotY = new float[0];
+        public float[] channelRotX = new float[12];   // v42.16: per-speaker pitch (deg)
         // v11 (实验玩法): source directivity -- speaker yaw orientation affects audio
         public bool sourceDirectivity = false;
         public float directivityWeight = 0.5f;
@@ -269,6 +270,18 @@ namespace SpatialTheater
                     nr[i] = Mathf.Clamp(v, -180f, 180f);
                 }
                 d.channelRotY = nr;
+            }
+            if (d.channelRotX == null) d.channelRotX = new float[0];
+            if (d.channelRotX.Length != d.channelPosNames.Length)
+            {
+                var nrx = new float[d.channelPosNames.Length];
+                for (int i = 0; i < nrx.Length && i < d.channelRotX.Length; i++)
+                {
+                    float v = d.channelRotX[i];
+                    if (float.IsNaN(v) || float.IsInfinity(v)) v = 0f;
+                    nrx[i] = Mathf.Clamp(v, -89f, 89f);
+                }
+                d.channelRotX = nrx;
             }
             if (float.IsNaN(d.directivityWeight) || float.IsInfinity(d.directivityWeight)) d.directivityWeight = 0.5f;
             if (float.IsNaN(d.directivityPower) || float.IsInfinity(d.directivityPower)) d.directivityPower = 1f;
