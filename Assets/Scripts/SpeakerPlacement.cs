@@ -319,6 +319,7 @@ namespace SpatialTheater
         LineRenderer gizmoRing;
         LineRenderer gizmoPitchRing;   // v42.16: vertical ring for pitch
         Vector3 gizmoPitchFwd;
+        float gizmoPitchYawBase;
         float gizmoDragStartPitch;
         float gizmoDragStartAngleP;
 
@@ -508,6 +509,14 @@ namespace SpatialTheater
             {
                 AudioEngine.Voice gv = engine.voices[selectedIndex];
                 if (gv.go != null) gizmoRoot.transform.position = gv.go.transform.position;
+                // v42.17: the pitch ring must follow the speaker's current yaw
+                if (gizmoPitchRing != null)
+                {
+                    var pvis = gv.go != null ? gv.go.GetComponentInChildren<SpeakerVisual>(true) : null;
+                    float yawNow = pvis != null ? pvis.yawOffset : 0f;
+                    gizmoPitchRing.transform.localRotation = Quaternion.Euler(0f, gizmoPitchYawBase + yawNow, 0f);
+                    gizmoPitchFwd = Quaternion.Euler(0f, gizmoPitchYawBase + yawNow, 0f) * Vector3.forward;
+                }
                 // v42.14: keep the coordinate / yaw readout live while the gizmo is shown
                 UpdateGizmoHint(selectedIndex);
             }
@@ -796,7 +805,12 @@ namespace SpatialTheater
                 if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
                 fwd.Normalize();
                 gizmoPitchFwd = fwd;
+                // v42.17: pitch ring lives under a yaw-rotated pivot so it follows the yaw ring
+                float yawBase = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
+                gizmoPitchYawBase = yawBase;
                 var pgo = new GameObject("GizmoPitchRing");
+                pgo.transform.localRotation = Quaternion.Euler(0f, yawBase, 0f);
+                Vector3 fwdL = Vector3.forward;
                 pgo.transform.SetParent(gizmoRoot.transform, false);
                 gizmoPitchRing = pgo.AddComponent<LineRenderer>();
                 gizmoPitchRing.useWorldSpace = false;
@@ -813,7 +827,7 @@ namespace SpatialTheater
                 for (int i = 0; i < 48; i++)
                 {
                     float t = i / 48f * Mathf.PI * 2f;
-                    Vector3 q = (Vector3.up * Mathf.Cos(t) + fwd * Mathf.Sin(t)) * R;
+                    Vector3 q = (Vector3.up * Mathf.Cos(t) + fwdL * Mathf.Sin(t)) * R;
                     gizmoPitchRing.SetPosition(i, q);
                 }
                 gizmoObjects.Add(pgo);
@@ -821,8 +835,8 @@ namespace SpatialTheater
                 {
                     float t = i / 8f * Mathf.PI * 2f;
                     var hit = new GameObject("GizmoPitchHit" + i);
-                    hit.transform.SetParent(gizmoRoot.transform, false);
-                    hit.transform.localPosition = (Vector3.up * Mathf.Cos(t) + fwd * Mathf.Sin(t)) * R;
+                    hit.transform.SetParent(pgo.transform, false);
+                    hit.transform.localPosition = (Vector3.up * Mathf.Cos(t) + fwdL * Mathf.Sin(t)) * R;
                     var bc = hit.AddComponent<BoxCollider>();
                     bc.size = new Vector3(0.22f, 0.22f, 0.22f);
                     var gh = hit.AddComponent<GizmoHandle>();
