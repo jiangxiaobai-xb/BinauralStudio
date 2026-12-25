@@ -29,7 +29,7 @@ Windows / VR spatial-audio renderer & processor built with Unity 2022.3: multich
 - Remappable keyboard shortcuts (33 actions, saved to `keybindings.cfg`), Apple-style UI with eased micro-animations.
 - Desktop (mouse-look) and VR modes.
 
-> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics use the unofficial `music.163.com` endpoint; audio is decoded progressively in 15 s segments and cached under `%TEMP%\SpatialTheater` (16 GB LRU quota, most recent entry protected). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms. DTS:X (DTS-HD MA + DTS:X) is decoded via the bundled harletty CLI to DAMF and converted to ADM BWF. The following are the technical limits of the current pipeline: fixed 7.1.4 layouts play as four static height channels (no moving sources, since the bitstream carries no dynamic objects); object-based tracks play with their trajectories; non-standard files tagged with a custom `dtsx` codec (not a standard DTS bitstream) are not supported.
+> **Scope / limitations**: real-speaker output is 5.1 / 7.1 only (7.1.4 height channels are folded into surrounds); Dolby Atmos (E-AC-3 JOC / TrueHD) streams are auto-exported to ADM BWF via bundled oadec and played with object trajectories (needs ~15-25 GB temp disk per hour of content); online lyrics are optional and only queried via a user-supplied URL template (empty by default; local `.lrc` files and embedded tags take priority); audio is decoded progressively in 15 s segments and cached under `%TEMP%\SpatialTheater` (16 GB LRU quota, most recent entry protected). The binary bundle embeds FFmpeg (GPLv3) — see `THIRD_PARTY_NOTICES.md` for redistribution terms. DTS:X (DTS-HD MA + DTS:X) is decoded via the bundled harletty CLI to DAMF and converted to ADM BWF. The following are the technical limits of the current pipeline: fixed 7.1.4 layouts play as four static height channels (no moving sources, since the bitstream carries no dynamic objects); object-based tracks play with their trajectories; non-standard files tagged with a custom `dtsx` codec (not a standard DTS bitstream) are not supported.
 
 ## Experimental (off by default)
 
@@ -44,7 +44,7 @@ These features live under the **实验玩法 EXPERIMENTS** tab and are **off by 
 
 ## Run
 
-Download `SpatialTheater_v41.18_win64.zip`, unzip, run `SpatialTheater.exe`.
+Download the latest [`SpatialTheater_v41.25_win64.zip`](https://github.com/jiangxiaobai-xb/BinauralStudio/releases) from Releases, unzip, run `SpatialTheater.exe`.
 
 Full manual (Chinese): [使用说明.md](使用说明.md)
 
@@ -80,7 +80,7 @@ CHANGELOG.md           release history
 
 ## Third-party
 
-Steam Audio v4.8.1 (Apache-2.0, Valve) · FFmpeg n8.1.4 GPLv3 build (external binaries) · oadec v0.18.0 (GPLv3, external binary) · Unity 2022.3 · online lyric lookup via music.163.com.
+Steam Audio v4.8.1 (Apache-2.0, Valve) · FFmpeg n8.1.4 GPLv3 build (external binaries) · oadec v0.18.0 (GPLv3, external binary) · Unity 2022.3.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 
