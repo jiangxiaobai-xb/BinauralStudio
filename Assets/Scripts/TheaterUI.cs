@@ -643,8 +643,21 @@ namespace SpatialTheater
                 subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], a, r, ox, oy), r);
             }
             if (navCanvas != null)
-                navCanvas.transform.SetPositionAndRotation(
-                    consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, 36f * 0.0016f, 0f), consoleRot);
+            {
+                if (godOn && controller.godView.Cam != null)
+                {
+                    // v42.33: keep the tab bar attached to the experiment block in god view
+                    Transform gcN = controller.godView.Cam;
+                    const float blkHalfH = (184f + 238f) * 0.5f * 0.0013f;
+                    Vector3 tabsCenter = gcN.position + gcN.forward * 2.3f + gcN.up * (blkHalfH + 0.06f);
+                    navCanvas.transform.SetPositionAndRotation(tabsCenter, expRot);
+                }
+                else
+                {
+                    navCanvas.transform.SetPositionAndRotation(
+                        consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, 36f * 0.0016f, 0f), consoleRot);
+                }
+            }
             if (browserCanvas != null)
                 browserCanvas.transform.SetPositionAndRotation(
                     consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -380f * 0.0016f, 0f), consoleRot);
@@ -1740,14 +1753,14 @@ namespace SpatialTheater
                 keyBtnTexts.Add(b.transform.Find("Label").GetComponent<Text>());
                 keyBtnIds.Add(a.id);
             }
-            UiKit.Label(keyOverlay, "KSensLabel", "上帝视角灵敏度  GOD-VIEW SENS", 12, 18, 562, 230, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
-            keySensBar = UiKit.Slider(keyOverlay, "KSensBar", 260, 562, 420, 30, 0.03f, 1.2f, OnGodViewSensChanged);
-            keySensVal = UiKit.Label(keyOverlay, "KSensVal", "0.16", 12, 700, 562, 90, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            UiKit.Label(keyOverlay, "KSensLabel", "上帝视角灵敏度  GOD-VIEW SENS", 12, 18, 562, 212, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
+            keySensBar = UiKit.Slider(keyOverlay, "KSensBar", 234, 562, 296, 30, 0.03f, 1.2f, OnGodViewSensChanged);
+            keySensVal = UiKit.Label(keyOverlay, "KSensVal", "0.16", 12, 536, 562, 76, 28, UiKit.TextMain, TextAnchor.MiddleRight);
             float gs = SettingsStore.Current.godViewSens;
             keySensBar.SetValue(gs);
             keySensVal.text = gs.ToString("0.00");
-            UiKit.Label(keyOverlay, "KGodKeysLabel", "上帝视角下快捷按键生效", 12, 850, 562, 220, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
-            keyGodHotkeysToggle = UiKit.Toggle(keyOverlay, "KGodKeysToggle", 1080, 560, SettingsStore.Current.hotkeysInGodView, OnGodViewHotkeysToggle);
+            UiKit.Label(keyOverlay, "KGodKeysLabel", "上帝视角下快捷按键生效", 12, 632, 562, 222, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
+            keyGodHotkeysToggle = UiKit.Toggle(keyOverlay, "KGodKeysToggle", 862, 560, SettingsStore.Current.hotkeysInGodView, OnGodViewHotkeysToggle);
             keyStatusText = UiKit.Label(keyOverlay, "KStatus", "点击动作旁边的按键按钮，然后按下新按键；ESC 取消。", 12, 18, 600, 940, 26, UiKit.TextFaint, TextAnchor.MiddleLeft);
             keyOverlay.gameObject.SetActive(false);
         }
