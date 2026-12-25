@@ -118,6 +118,7 @@ namespace SpatialTheater
                 else if (a == "-godrayoff") st.godRayTrace = false;
                 else if (a == "-godraymode=0") st.godRayMode = 0;
                 else if (a == "-godraymode=1") st.godRayMode = 1;
+                else if (a == "-godrayalways") st.godRayAlways = true;
                 else if (a == "-godview") cliGodView = true;
             }
             if (st.godRayTrace) Debug.Log("[ST][Ray] -godray CLI -> ON mode=" + st.godRayMode);

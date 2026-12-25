@@ -267,7 +267,8 @@ namespace SpatialTheater
             if (hi >= engine.voices.Count) hi = -1;
 
             int capDots = mode == 1 ? MaxDots : 0;
-            int otherBudget = 6; // at most N other (non-highlighted) active speakers get 1st-order paths
+            bool always = SettingsStore.Current.godRayAlways; // v42.28: always show every non-LFE speaker
+            int otherBudget = always ? 16 : 6; // at most N other (non-highlighted) speakers get 1st-order paths
             int dotIdx = 0;
 
             for (int vi = 0; vi < engine.voices.Count; vi++)
@@ -275,8 +276,11 @@ namespace SpatialTheater
                 AudioEngine.Voice v = engine.voices[vi];
                 if (v == null || v.go == null || v.info == null || v.info.isLfe) continue;
                 bool isHi = vi == hi;
-                bool playing = engine.state == AudioEngine.State.Playing && v.src != null && v.src.isPlaying && !v.muted;
-                if (!isHi && !playing) continue;
+                // v42.28: "sounding" now means the channel actually carries signal (post-fader RMS > -66 dB),
+                // not just "the stream is running" — with 7.1.4 tracks every channel stream plays all the time
+                bool playing = engine.state == AudioEngine.State.Playing && v.src != null && v.src.isPlaying && !v.muted
+                               && engine.ChannelRms(vi) > 0.01f;
+                if (!isHi && !always && !playing) continue;
                 if (!isHi && otherBudget <= 0) continue;
                 if (!isHi) otherBudget--;
 

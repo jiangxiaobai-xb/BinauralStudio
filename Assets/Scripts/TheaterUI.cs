@@ -49,7 +49,7 @@ namespace SpatialTheater
 
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
-        UiToggle dirToggle, admOffsetToggle, godRayToggle;
+        UiToggle dirToggle, admOffsetToggle, godRayToggle, godRayAlwaysToggle;
         Text godRayModeText;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
@@ -1183,9 +1183,11 @@ namespace SpatialTheater
             lineGainBar.SetValue(SettingsStore.Current.lineInputDb);
             lineGainVal.text = SettingsStore.Current.lineInputDb.ToString("0.0") + " dB";
             // ---- v42.26: god-view reflection ray visualisation (experimental, phase A)
-            UiKit.Label(root, "GodRayLabel", "上帝视角声线 GOD-VIEW RAYS", 13, 16, 782, 296, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
-            godRayToggle = UiKit.Toggle(root, "GodRayToggle", 300, 782, SettingsStore.Current.godRayTrace, OnGodRayToggle);
-            var grb = UiKit.Button(root, "GodRayModeBtn", "", 12, 372, 782, 172, 30, OnGodRayModeCycle);
+            UiKit.Label(root, "GodRayLabel", "上帝视角声线 GOD-VIEW RAYS", 13, 16, 782, 244, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            godRayToggle = UiKit.Toggle(root, "GodRayToggle", 262, 782, SettingsStore.Current.godRayTrace, OnGodRayToggle);
+            UiKit.Label(root, "GodRayAlwaysLabel", "常显", 13, 328, 782, 36, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            godRayAlwaysToggle = UiKit.Toggle(root, "GodRayAlwaysToggle", 368, 782, SettingsStore.Current.godRayAlways, OnGodRayAlwaysToggle);
+            var grb = UiKit.Button(root, "GodRayModeBtn", "", 12, 432, 782, 112, 30, OnGodRayModeCycle);
             godRayModeText = grb.transform.Find("Label").GetComponent<Text>();
             RefreshGodRayUI();
             UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 826, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
@@ -1307,9 +1309,18 @@ namespace SpatialTheater
             Debug.Log("[ST][Ray] god ray mode=" + (SettingsStore.Current.godRayMode == 0 ? "ripple" : "arrow"));
         }
 
+        void OnGodRayAlwaysToggle(bool v)
+        {
+            SettingsStore.Current.godRayAlways = v;
+            SettingsStore.MarkDirty();
+            RefreshGodRayUI();
+            Debug.Log("[ST][Ray] god ray always-show=" + (v ? "ON" : "OFF"));
+        }
+
         void RefreshGodRayUI()
         {
             if (godRayToggle != null) godRayToggle.SetOn(SettingsStore.Current.godRayTrace, false);
+            if (godRayAlwaysToggle != null) godRayAlwaysToggle.SetOn(SettingsStore.Current.godRayAlways, false);
             if (godRayModeText != null) godRayModeText.text = SettingsStore.Current.godRayMode == 0 ? "波纹扩散" : "箭头线性";
         }
 
