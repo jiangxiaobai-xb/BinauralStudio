@@ -77,7 +77,8 @@ namespace SpatialTheater
         public string sceneMode = "theater";   // "theater" | "window" (glass facade + ocean) | "ocean" (open platform)
         public float waveHeight = 0.31f;        // ocean wave height multiplier 0.15..1.5
         public float foamOffset = 0.04f;
-        public float godViewSens = 0.16f;       // v42.20: god-view mouse look sensitivity (keybindings panel)        // v42.11: vertical offset (m) of the foam/wet waterline (UI slider)
+        public float godViewSens = 0.16f;       // v42.20: god-view mouse look sensitivity (keybindings panel)
+        public bool hotkeysInGodView = false;   // v42.24: allow global hotkeys while god view is active        // v42.11: vertical offset (m) of the foam/wet waterline (UI slider)
         // v42: time-of-day sky / lighting
         public bool todEnabled = true;          // master switch for the TOD sky + lighting
         public float todHour = 12.5f;           // 0..24 h

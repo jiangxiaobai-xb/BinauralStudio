@@ -82,6 +82,7 @@ namespace SpatialTheater
         Text fileText, timeText, stateText, hintText, hintText2, masterValText, statusBig, modeText;
         UiSlider keySensBar;
         Text keySensVal;
+        UiToggle keyGodHotkeysToggle;
         string lastDvKey; float dvNoticeUntil;
         Text chTitle, chCount;
         RectTransform progressFill;
@@ -1544,6 +1545,8 @@ namespace SpatialTheater
             float gs = SettingsStore.Current.godViewSens;
             keySensBar.SetValue(gs);
             keySensVal.text = gs.ToString("0.00");
+            UiKit.Label(keyOverlay, "KGodKeysLabel", "上帝视角下快捷按键生效", 12, 850, 562, 220, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
+            keyGodHotkeysToggle = UiKit.Toggle(keyOverlay, "KGodKeysToggle", 1080, 560, SettingsStore.Current.hotkeysInGodView, OnGodViewHotkeysToggle);
             keyStatusText = UiKit.Label(keyOverlay, "KStatus", "点击动作旁边的按键按钮，然后按下新按键；ESC 取消。", 12, 18, 600, 940, 26, UiKit.TextFaint, TextAnchor.MiddleLeft);
             keyOverlay.gameObject.SetActive(false);
         }
@@ -1554,6 +1557,13 @@ namespace SpatialTheater
             SettingsStore.MarkDirty();
             if (keySensVal != null) keySensVal.text = val.ToString("0.00");
             Debug.Log(string.Format("[ST][UI] god-view sens -> {0:0.00}", val));
+        }
+
+        void OnGodViewHotkeysToggle(bool v)
+        {
+            SettingsStore.Current.hotkeysInGodView = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][UI] hotkeys in god view -> " + v);
         }
 
         void OnKeysClicked() { ShowTab(TabKeys); }
@@ -1621,6 +1631,7 @@ namespace SpatialTheater
                 float gs = Mathf.Clamp(SettingsStore.Current.godViewSens, 0.03f, 1.2f);
                 if (!keySensBar.dragging) keySensBar.SetValue(gs);
                 if (keySensVal != null) keySensVal.text = gs.ToString("0.00");
+                if (keyGodHotkeysToggle != null) keyGodHotkeysToggle.SetOn(SettingsStore.Current.hotkeysInGodView, false);
             }
             for (int i = 0; i < keyBtnTexts.Count && i < keyBtnIds.Count; i++)
             {
@@ -3226,9 +3237,12 @@ namespace SpatialTheater
                 return; // don't let the captured key also trigger the normal action
             }
 
+            // v42.24: god view swallows the global hotkeys unless the keybindings switch is ON
+            bool godActive = controller != null && controller.godView != null && controller.godView.active;
+            bool keysAllowedInGod = !godActive || SettingsStore.Current.hotkeysInGodView;
             // keyboard (all remappable via KeyBindings)
-            if (KeyBindings.Down("browser")) { ToggleBrowser(); }
-            if (!browserOpen)
+            if (keysAllowedInGod && KeyBindings.Down("browser")) { ToggleBrowser(); }
+            if (!browserOpen && keysAllowedInGod)
             {
                 if (KeyBindings.Down("play")) engine.TogglePlay();
                 if (KeyBindings.Down("next")) { if (controller != null) controller.NextTrack(false); }
