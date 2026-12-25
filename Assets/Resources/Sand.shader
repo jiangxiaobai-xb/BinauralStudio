@@ -27,6 +27,10 @@ Shader "SpatialTheater/Sand"
 
             fixed4 _ColorDry, _ColorWet, _GrassA, _GrassB;
             float _WaterLevel, _GrainScale, _FoamWidth;
+            // v42.5: ocean wave field (set globally by OceanScene) so surf follows the real waves
+            sampler2D _ST_Disp0, _ST_Disp1;
+            float4 _ST_Lengths;
+            float _ST_WaveAmp;
 
             struct v2f
             {
@@ -78,8 +82,17 @@ Shader "SpatialTheater/Sand"
                 float bands = sin(wp.y * 2.4 + rip * 6.0) * 0.5 + 0.5;
                 float shade = 0.86 + 0.10 * rip + 0.05 * bands + grain - 0.05;
 
-                // wet band near / below the waterline
-                float h = i.worldPos.y - _WaterLevel;
+                // v42.5: real ocean wave height at this xz (same two cascades + shore attenuation as Ocean.shader)
+                float2 o_uv0 = wp / _ST_Lengths.x + 0.5;
+                float2 o_uv1 = wp / _ST_Lengths.y + 0.5;
+                float4 o_d0 = tex2D(_ST_Disp0, o_uv0);
+                float4 o_d1 = tex2D(_ST_Disp1, o_uv1);
+                float shoreW = -2.0 + 2.5 * (0.5 - 0.5 * cos(wp.x * 0.06)) + 0.6 * sin(wp.x * 0.19 + 0.5);
+                float shoreAtten = lerp(0.18, 1.0, smoothstep(0.0, 32.0, wp.y - shoreW));
+                float waveY = (o_d0.y + o_d1.y * 0.35) * _ST_WaveAmp * shoreAtten;
+
+                // wet band near / below the waterline (waterline follows the displaced wave surface)
+                float h = i.worldPos.y - _WaterLevel - waveY;
                 float wet = smoothstep(0.85, 0.06, h);
                 float3 sand = lerp(_ColorDry.rgb * shade, _ColorWet.rgb * (0.8 + 0.25 * grain), wet);
 
@@ -100,8 +113,9 @@ Shader "SpatialTheater/Sand"
 
                 // ---- shoreline foam (v42.4): two soft, noise-eroded lapping bands + fine bubbles
                 float t = _Time.y;
-                float rim1 = sin(wp.x * 0.23 + t * 0.55) * 0.14 + sin(wp.x * 0.07 - t * 0.31 + 1.7) * 0.20;
-                float rim2 = sin(wp.x * 0.31 - t * 0.47 + 2.3) * 0.10 + sin(wp.x * 0.12 + t * 0.23) * 0.16;
+                // small residual swash on top of the real wave field (was the only motion before, now just a fine offset)
+                float rim1 = sin(wp.x * 0.23 + t * 0.55) * 0.05 + o_d1.y * _ST_WaveAmp * 0.35;
+                float rim2 = sin(wp.x * 0.31 - t * 0.47 + 2.3) * 0.04 + sin(wp.x * 0.12 + t * 0.23) * 0.06;
                 float d1 = h - 0.085 - rim1;
                 float d2 = h - 0.20 - rim2;
                 float n1 = fbm(wp * float2(1.6, 2.4) + float2(t * 0.22, -t * 0.35));

@@ -216,6 +216,10 @@ namespace SpatialTheater
                 oceanMat.SetTexture("_Slope" + c, slope[c, 0]);
             }
             oceanMat.SetVector("_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
+            Shader.SetGlobalTexture("_ST_Disp0", disp[0, 0]);
+            Shader.SetGlobalTexture("_ST_Disp1", disp[1, 0]);
+            Shader.SetGlobalVector("_ST_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
+            Shader.SetGlobalFloat("_ST_WaveAmp", waveAmp);
             Vector3 sunDir = new Vector3(-0.35f, 0.38f, 0.86f).normalized;
             oceanMat.SetVector("_SunDir", sunDir);
             oceanMat.SetFloat("_WaveAmp", waveAmp);
@@ -928,6 +932,11 @@ namespace SpatialTheater
                 oceanMat.SetTexture("_Disp" + c, disp[c, parity]);
                 oceanMat.SetTexture("_Slope" + c, slope[c, parity]);
             }
+            // v42.5: expose the two long-wave cascades so Sand.shader can put shoreline foam on the real wave field
+            Shader.SetGlobalTexture("_ST_Disp0", disp[0, parity]);
+            Shader.SetGlobalTexture("_ST_Disp1", disp[1, parity]);
+            Shader.SetGlobalVector("_ST_Lengths", new Vector4(Lengths[0], Lengths[1], Lengths[2], Lengths[3]));
+            Shader.SetGlobalFloat("_ST_WaveAmp", waveAmp);
         }
 
         void OnDestroy()
