@@ -331,12 +331,7 @@ namespace SpatialTheater
                 if (ui != null) ui.ShowPlacementHint("先播放一个多声道文件再摆位");
                 return false;
             }
-            if (OceanScene.Instance != null && OceanScene.Instance.isOcean)
-            {
-                Debug.LogWarning("[ST][Place] refused: scene=ocean (switch to theater/window first)");
-                if (ui != null) ui.ShowPlacementHint("海边场景不可摆位，请切回影院/落地窗场景");
-                return false;
-            }
+            // v42.1: placement is allowed on the seaside platform too (bounds still fit inside the deck)
             if (engine.followCamera)
             {
                 engine.SetFollowCamera(false);
@@ -466,7 +461,6 @@ namespace SpatialTheater
         {
             if (!Active) return;
             if (engine == null || engine.voices.Count == 0) { Exit(); return; }
-            if (OceanScene.Instance != null && OceanScene.Instance.isOcean) { Exit(); return; }
             if (engine.followCamera) { Exit(); return; }
             if (blockInput) return;
             Camera useCam = overrideCam != null ? overrideCam : cam;
@@ -575,7 +569,7 @@ namespace SpatialTheater
 
             if (draggingIndex < 0 && Input.GetMouseButtonDown(0) && hoverIndex >= 0 && !overUi)
             {
-                BeginDrag(hoverIndex, ray.origin, ray.direction, hit.point);
+                BeginDrag(hoverIndex, ray.origin, ray.direction, hit.point, useCam);
             }
             else if (draggingIndex >= 0)
             {
@@ -832,7 +826,7 @@ namespace SpatialTheater
             UpdateGizmoHint(idx);
         }
 
-        void BeginDrag(int idx, Vector3 origin, Vector3 dir, Vector3 hitPoint)
+        void BeginDrag(int idx, Vector3 origin, Vector3 dir, Vector3 hitPoint, Camera useCam = null)
         {
             draggingIndex = idx;
             dragIndex = idx;
@@ -842,7 +836,8 @@ namespace SpatialTheater
             dragStartWorld = world;
             dragIsObject = v.isObject;
             dragStartOffset = v.isObject ? v.admOffset : Vector3.zero;
-            dragPlane = new Plane(-cam.transform.forward, world);
+            Camera planeCam = useCam != null ? useCam : cam;
+            dragPlane = new Plane(-planeCam.transform.forward, world);
             dragOffset = hitPoint - world;
             ApplyHighlight(hoverIndex);
             Debug.Log(string.Format("[ST][Place] drag start: {0} ({1}) world=({2:F2},{3:F2},{4:F2})",
