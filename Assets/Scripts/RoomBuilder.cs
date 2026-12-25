@@ -277,7 +277,7 @@ namespace SpatialTheater
             // keep a (slightly enlarged) collider on the box so placement mode can raycast/drag it
             var col = box.GetComponent<BoxCollider>();
             if (col == null) col = box.AddComponent<BoxCollider>();
-            if (col != null) col.size = new Vector3(1.5f, 1.3f, 2.4f);
+            if (col != null) col.size = new Vector3(1.05f, 1.08f, 1.15f);   // v42.15: tighter pick box (was 1.5x1.3x2.4)
 
             // small "driver" dot on the front face for readability
             var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);

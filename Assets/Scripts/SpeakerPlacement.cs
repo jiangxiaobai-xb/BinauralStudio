@@ -522,6 +522,12 @@ namespace SpatialTheater
                         else { hitObjIndex = -1; hitIndex = h.voiceIndex; }
                     }
                 }
+                // v42.15: generous analytic gizmo pick (axes + yaw ring) that wins over the speaker box
+                if (gizmoOn && selectedIndex >= 0 && gizmoRoot != null)
+                {
+                    int ag = AnalyticGizmoHit(ray, gizmoRoot.transform.position);
+                    if (ag >= 0) hitGizmo = ag;
+                }
                 if (hitGizmo >= 0 && gizmoDragAxis < 0) hitIndex = -1;
             }
             if (gizmoHoverAxis != hitGizmo) { gizmoHoverAxis = hitGizmo; }
@@ -578,6 +584,52 @@ namespace SpatialTheater
                 if (Input.GetMouseButton(0)) UpdateDrag(ray.origin, ray.direction);
                 if (Input.GetMouseButtonUp(0)) EndDrag(true);
             }
+        }
+
+        // ------------------------------------------------------------ v42.15 analytic gizmo picking
+        static float RaySegDist(Ray ray, Vector3 a, Vector3 b)
+        {
+            Vector3 u = ray.direction.normalized;
+            Vector3 v = b - a;
+            Vector3 w = a - ray.origin;
+            float aa = Vector3.Dot(u, u), bb = Vector3.Dot(u, v), cc = Vector3.Dot(v, v);
+            float dd = Vector3.Dot(u, w), ee = Vector3.Dot(v, w);
+            float den = aa * cc - bb * bb;
+            float tc = den < 1e-6f ? (bb > 1e-6f ? dd / bb : 0f) : (aa * ee - bb * dd) / den;
+            tc = Mathf.Clamp01(tc);
+            float sc = Mathf.Max(0f, Vector3.Dot(u, a + v * tc - ray.origin) / aa);
+            return (ray.origin + u * sc - (a + v * tc)).magnitude;
+        }
+
+        // generous hit test: 3 axes (0.40m) + yaw ring (r=0.46 in XZ). Returns axis 0/1/2, 3=ring, -1=miss.
+        int AnalyticGizmoHit(Ray ray, Vector3 c)
+        {
+            float bestT = float.MaxValue;
+            int best = -1;
+            Vector3[] dirs = { Vector3.right, Vector3.up, Vector3.forward };
+            for (int a = 0; a < 3; a++)
+            {
+                Vector3 p0 = c;
+                Vector3 p1 = c + dirs[a] * 0.40f;
+                if (RaySegDist(ray, p0, p1) < 0.075f)
+                {
+                    float t = Vector3.Dot(ray.origin - c, ray.direction.normalized);
+                    if (t > 0f && t < bestT) { bestT = t; best = a; }
+                }
+            }
+            if (best >= 0) return best;
+            float dy = ray.direction.y;
+            if (Mathf.Abs(dy) > 1e-5f)
+            {
+                float t = (c.y - ray.origin.y) / dy;
+                if (t > 0.01f)
+                {
+                    Vector3 p = ray.origin + ray.direction * t;
+                    float r = new Vector2(p.x - c.x, p.z - c.z).magnitude;
+                    if (Mathf.Abs(r - 0.46f) < 0.085f) return 3;
+                }
+            }
+            return -1;
         }
 
         // ------------------------------------------------------------ v40.2 precision gizmo
@@ -663,14 +715,15 @@ namespace SpatialTheater
                 gizmoRing.SetPosition(i, new Vector3(Mathf.Cos(t) * R, 0f, Mathf.Sin(t) * R));
             }
             gizmoObjects.Add(ringGo);
-            Vector3[] ringPts = { Vector3.right * R, Vector3.left * R, Vector3.forward * R, Vector3.back * R };
-            for (int i = 0; i < 4; i++)
+            // v42.15: 8 bigger hit boxes around the ring (physical fallback; analytic pick is primary)
+            for (int i = 0; i < 8; i++)
             {
+                float t = i / 8f * Mathf.PI * 2f;
                 var hit = new GameObject("GizmoRotHit" + i);
                 hit.transform.SetParent(gizmoRoot.transform, false);
-                hit.transform.localPosition = ringPts[i];
+                hit.transform.localPosition = new Vector3(Mathf.Cos(t) * R, 0f, Mathf.Sin(t) * R);
                 var bc = hit.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.16f, 0.2f, 0.16f);
+                bc.size = new Vector3(0.24f, 0.24f, 0.24f);
                 var gh = hit.AddComponent<GizmoHandle>();
                 gh.voiceIndex = idx; gh.axis = 3;
                 gizmoObjects.Add(hit);
