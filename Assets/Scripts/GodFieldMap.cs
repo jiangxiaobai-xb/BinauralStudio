@@ -21,6 +21,7 @@ namespace SpatialTheater
         public DesktopRig rig;
         public static GodFieldMap Instance;
         public string StatsLine = "";
+        public string RangeLine = "";
 
         const float XMin = -4.5f, XMax = 4.5f;
         const float ZMin = RoomBuilder.BackZ, ZMax = RoomBuilder.FrontZ;
@@ -50,6 +51,7 @@ namespace SpatialTheater
         {
             public int res, mode;
             public float h;
+            public float rangeDb;
             public int dCount; public float[] dpx, dpy, dpz, dfx, dfy, dfz, dw; public bool[] ddir; public float[] dirW, dirP;
             public int i1Count, i2Count; public float[] i1x, i1y, i1z, i1a, i2x, i2y, i2z, i2a;
             public float[] fnx, fny, fnz, fd, frefl; // 6 faces
@@ -206,6 +208,7 @@ namespace SpatialTheater
             j.res = Mathf.Clamp(sd.godFieldRes, 24, 72);
             j.mode = Mathf.Clamp(sd.godFieldMode, 0, 3);
             j.h = Mathf.Clamp(sd.godFieldHeight, 0f, RoomBuilder.Height - 0.05f);
+            j.rangeDb = Mathf.Clamp(sd.godFieldRange, 6f, 90f);
             j.dCount = srcs.Count;
             int n = j.dCount;
             j.dpx = new float[n]; j.dpy = new float[n]; j.dpz = new float[n];
@@ -437,10 +440,12 @@ namespace SpatialTheater
             {
                 float[] sorted = (float[])dbVal.Clone();
                 System.Array.Sort(sorted);
-                lo = sorted[Mathf.Clamp(n * 3 / 100, 0, n - 1)];
                 hi = sorted[Mathf.Clamp(n * 98 / 100, 0, n - 1)];
+                lo = Mathf.Max(sorted[0], hi - j.rangeDb);
                 if (hi - lo < 1f) hi = lo + 1f;
+                RangeLine = string.Format("{0:0} ~ {1:0} dB", lo, hi);
             }
+            else RangeLine = "0 ~ 100 %";
 
             for (int iz = 0; iz < res; iz++)
             {
@@ -551,18 +556,18 @@ namespace SpatialTheater
             }
         }
 
-        int lastResC = -1, lastModeC = -1; float lastHC = -1; bool lastScreen = true, lastBlocker = false;
+        int lastResC = -1, lastModeC = -1; float lastHC = -1; float lastRangeC = -1; bool lastScreen = true, lastBlocker = false;
         Vector3 lastBlockerPos;
         bool settingsDirty()
         {
             SettingsData sd = SettingsStore.Current;
             Vector3 bpos = blocker != null ? blocker.transform.position : Vector3.zero;
-            bool ch = sd.godFieldRes != lastResC || sd.godFieldMode != lastModeC || Mathf.Abs(sd.godFieldHeight - lastHC) > 0.01f
+            bool ch = sd.godFieldRes != lastResC || sd.godFieldMode != lastModeC || Mathf.Abs(sd.godFieldHeight - lastHC) > 0.01f || Mathf.Abs(sd.godFieldRange - lastRangeC) > 0.01f
                       || sd.godFieldScreen != lastScreen || sd.godFieldBlocker != lastBlocker
                       || (blocker != null && (bpos - lastBlockerPos).sqrMagnitude > 0.0004f);
             if (ch)
             {
-                lastResC = sd.godFieldRes; lastModeC = sd.godFieldMode; lastHC = sd.godFieldHeight;
+                lastResC = sd.godFieldRes; lastModeC = sd.godFieldMode; lastHC = sd.godFieldHeight; lastRangeC = sd.godFieldRange;
                 lastScreen = sd.godFieldScreen; lastBlocker = sd.godFieldBlocker;
                 lastBlockerPos = bpos;
             }

@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 24;
+        public int version = 25;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -87,6 +87,7 @@ namespace SpatialTheater
         public int godFieldMode = 0;            // 0 total SPL, 1 direct, 2 reflected, 3 reflection ratio
         public float godFieldHeight = 1.2f;     // slice height (m)
         public int godFieldRes = 48;            // grid resolution 32/48/64
+        public float godFieldRange = 30f;       // v42.32: display dynamic range in dB (thermal-style span)
         public bool godFieldScreen = true;      // big screen occludes direct paths
         public bool godFieldBlocker = false;    // virtual blocker box on/off
         public float godFieldBlockerX = 0f, godFieldBlockerY = 1f, godFieldBlockerZ = 0.6f;
@@ -340,7 +341,7 @@ namespace SpatialTheater
             if (d.version < 24)
             {
                 d.godField = false; d.godFieldMode = 0; d.godFieldHeight = 1.2f; d.godFieldRes = 48;
-                d.godFieldScreen = true; d.godFieldBlocker = false;
+                d.godFieldScreen = true; d.godFieldBlocker = false; d.godFieldRange = 30f;
                 d.godFieldBlockerX = 0f; d.godFieldBlockerY = 1f; d.godFieldBlockerZ = 0.6f;
             }
             d.godFieldMode = Mathf.Clamp(d.godFieldMode, 0, 3);
@@ -350,6 +351,8 @@ namespace SpatialTheater
             if (float.IsNaN(d.godFieldBlockerX) || float.IsInfinity(d.godFieldBlockerX)) d.godFieldBlockerX = 0f;
             if (float.IsNaN(d.godFieldBlockerY) || float.IsInfinity(d.godFieldBlockerY)) d.godFieldBlockerY = 1f;
             if (float.IsNaN(d.godFieldBlockerZ) || float.IsInfinity(d.godFieldBlockerZ)) d.godFieldBlockerZ = 0.6f;
+            if (float.IsNaN(d.godFieldRange) || float.IsInfinity(d.godFieldRange)) d.godFieldRange = 30f;
+            d.godFieldRange = Mathf.Clamp(d.godFieldRange, 6f, 90f);
             d.godFieldBlockerY = 1f;
             d.godFieldBlockerX = Mathf.Clamp(d.godFieldBlockerX, -4f, 4f);
             d.godFieldBlockerZ = Mathf.Clamp(d.godFieldBlockerZ, -4.2f, 2.5f);
@@ -362,7 +365,7 @@ namespace SpatialTheater
             d.todHour = TimeOfDay.WrapHour(d.todHour);
             if (float.IsNaN(d.todDayMinutes) || float.IsInfinity(d.todDayMinutes)) d.todDayMinutes = 6f;
             d.todDayMinutes = Mathf.Clamp(d.todDayMinutes, 1f, 60f);
-            d.version = 24;
+            d.version = 25;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

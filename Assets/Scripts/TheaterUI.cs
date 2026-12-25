@@ -55,8 +55,8 @@ namespace SpatialTheater
         UiToggle dirToggle, admOffsetToggle, godRayToggle, godRayAlwaysToggle;
         Text godRayModeText;
         UiToggle fieldToggle, fieldScreenToggle, fieldBlockerToggle;
-        UiSlider fieldHeightBar;
-        Text fieldHeightVal, fieldModeText, fieldResText, fieldStatsText;
+        UiSlider fieldHeightBar, fieldRangeBar;
+        Text fieldHeightVal, fieldModeText, fieldResText, fieldStatsText, fieldRangeVal;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
         Text wallMatText, floorMatText, ceilingMatText, roomReflectText;
@@ -1371,12 +1371,16 @@ namespace SpatialTheater
             UiKit.Label(root, "FieldBlkHint", "挡板可在上帝视角下左键拖动", 11, 352, 128, 192, 26, UiKit.TextFaint, TextAnchor.MiddleRight);
 
             UiKit.Label(root, "FieldResLabel", "分辨率", 13, 16, 166, 72, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
-            var rb = UiKit.Button(root, "FieldResBtn", "", 12, 96, 166, 120, 30, OnFieldResCycle);
+            var rb = UiKit.Button(root, "FieldResBtn", "", 12, 96, 166, 96, 30, OnFieldResCycle);
             fieldResText = rb.transform.Find("Label").GetComponent<Text>();
-            UiKit.Label(root, "FieldModeHint", "总能量 / 直达 / 反射 / 反射占比（颜色越红越强）", 11, 232, 168, 312, 26, UiKit.TextFaint, TextAnchor.MiddleRight);
+            UiKit.Label(root, "FieldRangeLabel", "强度范围", 13, 204, 166, 76, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            fieldRangeBar = UiKit.Slider(root, "FieldRangeBar", 282, 166, 154, 30, 6f, 90f, OnFieldRange);
+            fieldRangeVal = UiKit.Label(root, "FieldRangeVal", "", 10, 440, 166, 104, 30, UiKit.TextMain, TextAnchor.MiddleRight);
 
             fieldStatsText = UiKit.Label(root, "FieldStats", "", 11, 16, 204, W - 32, 24, UiKit.TextFaint, TextAnchor.MiddleLeft);
             fieldHeightBar.SetValue(SettingsStore.Current.godFieldHeight);
+            fieldRangeBar.SetValue(SettingsStore.Current.godFieldRange);
+            fieldRangeVal.text = SettingsStore.Current.godFieldRange.ToString("0") + " dB";
             fieldHeightVal.text = SettingsStore.Current.godFieldHeight.ToString("0.00") + " m";
             RefreshGodFieldUI();
         }
@@ -1404,6 +1408,13 @@ namespace SpatialTheater
             SettingsStore.Current.godFieldHeight = Mathf.Clamp(v, 0f, 3.4f);
             SettingsStore.MarkDirty();
             if (fieldHeightVal != null) fieldHeightVal.text = SettingsStore.Current.godFieldHeight.ToString("0.00") + " m";
+        }
+
+        void OnFieldRange(float v)
+        {
+            SettingsStore.Current.godFieldRange = Mathf.Clamp(v, 6f, 90f);
+            SettingsStore.MarkDirty();
+            if (fieldRangeVal != null) fieldRangeVal.text = SettingsStore.Current.godFieldRange.ToString("0") + " dB";
         }
 
         void OnFieldScreenToggle(bool v)
@@ -3474,8 +3485,12 @@ namespace SpatialTheater
             transRefreshTimer += Time.unscaledDeltaTime;
             if (transRefreshTimer >= 0.1f) { transRefreshTimer = 0f; RefreshTransport(); RefreshSpectrum(); if (queueCanvas != null && queueCanvas.gameObject.activeSelf) { queueDirty = true; } }
             if (queueDirty && queueCanvas != null && queueCanvas.gameObject.activeSelf) RefreshQueue();
-            if (fieldStatsText != null && fieldCanvas != null && fieldCanvas.gameObject.activeSelf && GodFieldMap.Instance != null)
-                fieldStatsText.text = GodFieldMap.Instance.StatsLine;
+            if (fieldCanvas != null && fieldCanvas.gameObject.activeSelf && GodFieldMap.Instance != null)
+            {
+                if (fieldStatsText != null) fieldStatsText.text = GodFieldMap.Instance.StatsLine;
+                if (fieldRangeVal != null && fieldRangeBar != null && !fieldRangeBar.dragging && GodFieldMap.Instance.RangeLine.Length > 0)
+                    fieldRangeVal.text = GodFieldMap.Instance.RangeLine;
+            }
 
             // header
             for (int i = 0; i < rows.Count; i++) RefreshRow(i);
