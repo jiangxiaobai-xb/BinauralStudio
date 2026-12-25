@@ -141,9 +141,6 @@ namespace SpatialTheater
         UiSlider waveBar;
         Text waveValText;
         float shownWave = -1f;
-        UiSlider foamBar;
-        Text foamValText;
-        float shownFoam = -999f;
         float shownRange = -1f;
         float shownReverb = -1f;
         bool seeking = false;
@@ -219,7 +216,7 @@ namespace SpatialTheater
         const float RowTop = 150f;
         const float RowH = 38f;
         const float RowStep = 42f;
-        const float SpatialH = 278f;
+        const float SpatialH = 238f;
         const float BassH = 64f;
 
         const string HintKeys = "空格 播放/暂停 · R 重播 · ←/→ ±5s · [ ] 选通道 · -/= ±1dB · M 主静音";
@@ -742,19 +739,11 @@ namespace SpatialTheater
             waveValText.text = wv0.ToString("0.00");
             shownWave = wv0;
 
-            UiKit.Label(sc, "FoamLabel", "浪花高度  FOAM", 15, 16, 192, 140, 36, UiKit.TextMain);
-            foamBar = UiKit.Slider(sc, "FoamBar", 158, 192, 650, 36, -0.8f, 1.2f, OnFoamOffsetChanged);
-            foamValText = UiKit.Label(sc, "FoamVal", "0.00", 16, 820, 192, 100, 36, UiKit.TextMain, TextAnchor.MiddleRight);
-            float fo0 = Mathf.Clamp(SettingsStore.Current.foamOffset, -0.8f, 1.2f);
-            foamBar.SetValue(fo0);
-            foamValText.text = fo0.ToString("0.00");
-            shownFoam = fo0;
-
-            UiKit.Label(sc, "OutLabel", "输出  OUTPUT", 15, 16, 232, 140, 36, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
-            var ob = UiKit.Button(sc, "OutputMode", "双耳 BINAURAL", 13, 158, 232, 168, 32, OnOutputModeClicked);
+            UiKit.Label(sc, "OutLabel", "输出  OUTPUT", 15, 16, 192, 140, 36, UiKit.TextMain, TextAnchor.MiddleLeft, false, true);
+            var ob = UiKit.Button(sc, "OutputMode", "双耳 BINAURAL", 13, 158, 192, 168, 32, OnOutputModeClicked);
             outputBtnText = ob.transform.Find("Label").GetComponent<Text>();
-            outputInfoText = UiKit.Label(sc, "OutInfo", "", 12, 338, 232, 380, 36, UiKit.TextDim, TextAnchor.MiddleLeft);
-            UiKit.Button(sc, "KeysBtn", "按键设置…", 13, 748, 232, 196, 32, OnKeysClicked);
+            outputInfoText = UiKit.Label(sc, "OutInfo", "", 12, 338, 192, 380, 36, UiKit.TextDim, TextAnchor.MiddleLeft);
+            UiKit.Button(sc, "KeysBtn", "按键设置…", 13, 748, 192, 196, 32, OnKeysClicked);
 
             // ---- BASS card
             bassCard = UiKit.Rounded(mixRoot, "BassCard", Pad, 0, 960, BassH, 18, UiKit.CardBg).rectTransform;
@@ -2583,14 +2572,6 @@ namespace SpatialTheater
             shownWave = val;
         }
 
-        void OnFoamOffsetChanged(float val)
-        {
-            if (controller == null || controller.oceanScene == null) return;
-            controller.oceanScene.SetFoamOffset(val);
-            foamValText.text = val.ToString("0.00");
-            shownFoam = val;
-        }
-
         static string OutputLabel(string mode)
         {
             if (mode == "5.1") return "5.1 真实音箱";
@@ -3335,13 +3316,6 @@ namespace SpatialTheater
                 shownWave = wv;
                 if (!waveBar.dragging) waveBar.SetValue(wv);
                 if (waveValText != null) waveValText.text = wv.ToString("0.00");
-            }
-            float fo = Mathf.Clamp(SettingsStore.Current.foamOffset, -0.8f, 1.2f);
-            if (foamBar != null && Mathf.Abs(fo - shownFoam) > 0.001f)
-            {
-                shownFoam = fo;
-                if (!foamBar.dragging) foamBar.SetValue(fo);
-                if (foamValText != null) foamValText.text = fo.ToString("0.00");
             }
         }
 

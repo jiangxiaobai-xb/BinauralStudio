@@ -1,5 +1,9 @@
 # Changelog
 
+## v42.13 — 去掉浪花高度滑块
+
+- 移除 SPATIAL 卡片的「浪花高度 FOAM」滑块，卡片恢复原高度；偏移固定为已定标的 0.04（`foamOffset` 字段保留）
+
 ## v42.12.1 — 浪花滑块定标
 
 - owner 实测满意值：`foamOffset = 0.0398`（浪高 0.404）→ 默认值改为 `0.04`（Settings 默认 / OceanScene 字段）
