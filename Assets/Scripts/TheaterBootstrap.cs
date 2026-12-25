@@ -110,6 +110,17 @@ namespace SpatialTheater
             playMode = st.playMode;
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a == "-allch") { st.forceAllChannels = true; Debug.Log("[ST][AllCh] -allch CLI flag -> ON"); }
+            // v42.26: god-view reflection ray CLI overrides (for automated checks)
+            bool cliGodView = false;
+            foreach (string a in Environment.GetCommandLineArgs())
+            {
+                if (a == "-godray") st.godRayTrace = true;
+                else if (a == "-godrayoff") st.godRayTrace = false;
+                else if (a == "-godraymode=0") st.godRayMode = 0;
+                else if (a == "-godraymode=1") st.godRayMode = 1;
+                else if (a == "-godview") cliGodView = true;
+            }
+            if (st.godRayTrace) Debug.Log("[ST][Ray] -godray CLI -> ON mode=" + st.godRayMode);
 
             // enforce the decoded-PCM cache budget in the background
             System.Threading.ThreadPool.QueueUserWorkItem(_ => Decoder.CleanupCache(null));
@@ -261,6 +272,15 @@ namespace SpatialTheater
             placer.ui = ui;
             placer.cam = dcam;
             ui.placer = placer;
+
+            // ---- v42.26: god-view reflection ray visualisation (experimental, phase A)
+            var rtGo = new GameObject("GodRayTrace");
+            var rayTrace = rtGo.AddComponent<GodRayTrace>();
+            rayTrace.engine = engine;
+            rayTrace.placement = placer;
+            rayTrace.rig = desktopRig;
+            if (godView != null) godView.rayTrace = rayTrace;
+            if (cliGodView) Invoke("CliEnterGodView", 3.0f);
 
             // ---- lyric page on the big screen
             var lvGo = new GameObject("LyricsView");
@@ -1291,6 +1311,15 @@ namespace SpatialTheater
                 yield return null;
             engine.Play();
             Debug.Log(string.Format("[ST][Audio] play after video prepared (+{0:F2}s)", Time.unscaledTime - t0));
+        }
+
+        void CliEnterGodView()
+        {
+            if (godView != null && !godView.active)
+            {
+                godView.SetActive(true);
+                Debug.Log("[ST][Ray] CLI enter god view");
+            }
         }
 
         IEnumerator PlacementTestRoutine()

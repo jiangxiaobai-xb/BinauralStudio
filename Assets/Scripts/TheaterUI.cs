@@ -49,7 +49,8 @@ namespace SpatialTheater
 
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
-        UiToggle dirToggle, admOffsetToggle;
+        UiToggle dirToggle, admOffsetToggle, godRayToggle;
+        Text godRayModeText;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
         Text wallMatText, floorMatText, ceilingMatText, roomReflectText;
@@ -1070,7 +1071,7 @@ namespace SpatialTheater
 
         void BuildExpPanel()
         {
-            const float W = 560f, H = 800f;
+            const float W = 560f, H = 860f;
             Camera cam = MainCam;
             Vector3 pos; Quaternion rot;
             if (cam != null)
@@ -1181,7 +1182,13 @@ namespace SpatialTheater
             lineGainVal = UiKit.Label(root, "LineGainVal", "0.0 dB", 11, 440, 738, 104, 28, UiKit.TextMain, TextAnchor.MiddleRight);
             lineGainBar.SetValue(SettingsStore.Current.lineInputDb);
             lineGainVal.text = SettingsStore.Current.lineInputDb.ToString("0.0") + " dB";
-            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 770, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            // ---- v42.26: god-view reflection ray visualisation (experimental, phase A)
+            UiKit.Label(root, "GodRayLabel", "上帝视角声线 GOD-VIEW RAYS", 13, 16, 782, 296, 30, UiKit.TextMain, TextAnchor.MiddleLeft);
+            godRayToggle = UiKit.Toggle(root, "GodRayToggle", 300, 782, SettingsStore.Current.godRayTrace, OnGodRayToggle);
+            var grb = UiKit.Button(root, "GodRayModeBtn", "", 12, 372, 782, 172, 30, OnGodRayModeCycle);
+            godRayModeText = grb.transform.Find("Label").GetComponent<Text>();
+            RefreshGodRayUI();
+            UiKit.Label(root, "ExpHint", "提示：实验功能为尝试性特性，部分选项在特定音源、声道布局或设备上可能不生效或听感不明显", 11, 16, 826, W - 32, 20, UiKit.TextFaint, TextAnchor.MiddleLeft);
 
             // ---- v41.12c: material option popup (select instead of cycling)
             var pdImg = UiKit.Rounded(root, "MatPopup", 160, 300, 240, 212, 12, new Color(0.06f, 0.07f, 0.10f, 0.98f));
@@ -1281,6 +1288,29 @@ namespace SpatialTheater
             if (headMotionVal != null) headMotionVal.text = d.headMotionStrength.ToString("0.00");
             RefreshHeadMotionLevel();
             RefreshRoomReflectUI();
+            RefreshGodRayUI();
+        }
+
+        void OnGodRayToggle(bool v)
+        {
+            SettingsStore.Current.godRayTrace = v;
+            SettingsStore.MarkDirty();
+            RefreshGodRayUI();
+            Debug.Log("[ST][Ray] god ray trace=" + (v ? "ON" : "OFF") + " mode=" + (SettingsStore.Current.godRayMode == 0 ? "ripple" : "arrow"));
+        }
+
+        void OnGodRayModeCycle()
+        {
+            SettingsStore.Current.godRayMode = (SettingsStore.Current.godRayMode + 1) % 2;
+            SettingsStore.MarkDirty();
+            RefreshGodRayUI();
+            Debug.Log("[ST][Ray] god ray mode=" + (SettingsStore.Current.godRayMode == 0 ? "ripple" : "arrow"));
+        }
+
+        void RefreshGodRayUI()
+        {
+            if (godRayToggle != null) godRayToggle.SetOn(SettingsStore.Current.godRayTrace, false);
+            if (godRayModeText != null) godRayModeText.text = SettingsStore.Current.godRayMode == 0 ? "波纹扩散" : "箭头线性";
         }
 
         void OnAdmOffsetToggle(bool v)

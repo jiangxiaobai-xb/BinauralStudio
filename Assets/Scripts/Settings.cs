@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 21;
+        public int version = 22;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -78,7 +78,9 @@ namespace SpatialTheater
         public float waveHeight = 0.31f;        // ocean wave height multiplier 0.15..1.5
         public float foamOffset = 0.04f;
         public float godViewSens = 0.16f;       // v42.20: god-view mouse look sensitivity (keybindings panel)
-        public bool hotkeysInGodView = false;   // v42.24: allow global hotkeys while god view is active        // v42.11: vertical offset (m) of the foam/wet waterline (UI slider)
+        public bool hotkeysInGodView = false;   // v42.24: allow global hotkeys while god view is active
+        public bool godRayTrace = false;        // v42.26: god-view acoustic reflection ray visualisation (experimental, default off)
+        public int godRayMode = 0;              // v42.26: 0 = ripple wavefront, 1 = arrows + flowing dot
         // v42: time-of-day sky / lighting
         public bool todEnabled = true;          // master switch for the TOD sky + lighting
         public float todHour = 12.5f;           // 0..24 h
@@ -324,6 +326,8 @@ namespace SpatialTheater
             d.headMotionLevel = Mathf.Clamp(d.headMotionLevel, 0, 2);
             if (d.version < 19) { d.todEnabled = true; d.todHour = 12.5f; d.todFlow = false; d.todDayMinutes = 6f; }
             if (d.version < 21) d.foamOffset = 0.00f;
+            if (d.version < 22) { d.godRayTrace = false; d.godRayMode = 0; }
+            d.godRayMode = Mathf.Clamp(d.godRayMode, 0, 1);
             if (float.IsNaN(d.foamOffset) || float.IsInfinity(d.foamOffset)) d.foamOffset = 0.04f;
             d.foamOffset = Mathf.Clamp(d.foamOffset, -0.8f, 1.2f);
             if (float.IsNaN(d.godViewSens) || float.IsInfinity(d.godViewSens) || d.godViewSens <= 0f) d.godViewSens = 0.16f;
@@ -332,7 +336,7 @@ namespace SpatialTheater
             d.todHour = TimeOfDay.WrapHour(d.todHour);
             if (float.IsNaN(d.todDayMinutes) || float.IsInfinity(d.todDayMinutes)) d.todDayMinutes = 6f;
             d.todDayMinutes = Mathf.Clamp(d.todDayMinutes, 1f, 60f);
-            d.version = 21;
+            d.version = 22;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

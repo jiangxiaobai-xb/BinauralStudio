@@ -16,6 +16,7 @@ namespace SpatialTheater
     {
         public DesktopRig rig;
         public bool active = false;
+        public GodRayTrace rayTrace;   // v42.26: experimental reflection ray visualisation
 
         Camera cam;
         Transform room;
@@ -206,9 +207,11 @@ namespace SpatialTheater
             {
                 // v41.26: god view is desktop-only; ignore G in VR and leave god view if VR takes over
                 if (active) SetActive(false);
+                if (rayTrace != null) rayTrace.Tick(false);
                 return;
             }
             if (Input.GetKeyDown(KeyCode.G)) SetActive(!active);
+            if (rayTrace != null) rayTrace.Tick(active);
             if (!active) return;
 
             // v41.26: drag the ground camera marker directly (position only, rotation unchanged)
