@@ -76,7 +76,8 @@ namespace SpatialTheater
         public string screenMode = "full";     // "full" | "window"
         public string sceneMode = "theater";   // "theater" | "window" (glass facade + ocean) | "ocean" (open platform)
         public float waveHeight = 0.31f;        // ocean wave height multiplier 0.15..1.5
-        public float foamOffset = 0.04f;        // v42.11: vertical offset (m) of the foam/wet waterline (UI slider)
+        public float foamOffset = 0.04f;
+        public float godViewSens = 0.16f;       // v42.20: god-view mouse look sensitivity (keybindings panel)        // v42.11: vertical offset (m) of the foam/wet waterline (UI slider)
         // v42: time-of-day sky / lighting
         public bool todEnabled = true;          // master switch for the TOD sky + lighting
         public float todHour = 12.5f;           // 0..24 h
@@ -324,6 +325,8 @@ namespace SpatialTheater
             if (d.version < 21) d.foamOffset = 0.00f;
             if (float.IsNaN(d.foamOffset) || float.IsInfinity(d.foamOffset)) d.foamOffset = 0.04f;
             d.foamOffset = Mathf.Clamp(d.foamOffset, -0.8f, 1.2f);
+            if (float.IsNaN(d.godViewSens) || float.IsInfinity(d.godViewSens) || d.godViewSens <= 0f) d.godViewSens = 0.16f;
+            d.godViewSens = Mathf.Clamp(d.godViewSens, 0.03f, 1.2f);
             if (float.IsNaN(d.todHour) || float.IsInfinity(d.todHour)) d.todHour = 12.5f;
             d.todHour = TimeOfDay.WrapHour(d.todHour);
             if (float.IsNaN(d.todDayMinutes) || float.IsInfinity(d.todDayMinutes)) d.todDayMinutes = 6f;

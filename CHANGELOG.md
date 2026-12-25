@@ -1,5 +1,10 @@
 # Changelog
 
+## v42.20 — 上帝视角灵敏度放进按键设置
+
+- 按键设置面板底部新增「上帝视角灵敏度 GOD-VIEW SENS」滑块（0.03–1.20，默认 0.16）
+- 存 `godViewSens`（Settings），GodView 的右键视角灵敏度实时读取该值
+
 ## v42.19 — 俯仰轴改为跟随当前 YAW
 
 - `SpeakerVisual.Compose` 的 pitch 轴用**偏航后**的水平朝向 `qy * fwdH` 计算（之前用了未偏航的原始自动居中方向，所以拖俯仰会沿自动对准的路径转）

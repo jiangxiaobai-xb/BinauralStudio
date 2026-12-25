@@ -35,6 +35,8 @@ namespace SpatialTheater
         float yaw, pitch;
         float baseSpeed = 4.0f;
         float lookSens = 0.16f;
+        // v42.20: look sensitivity comes from settings (editable in the keybindings tab)
+        float LookSens { get { float v = SettingsStore.Current.godViewSens; return v > 0.001f ? v : 0.16f; } }
 
         public void Build(DesktopRig desktopRig, Transform roomRoot)
         {
@@ -267,8 +269,8 @@ namespace SpatialTheater
             // rotate god camera: RMB drag (cursor stays free for UI); arrow keys also work
             if (Input.GetMouseButton(1))
             {
-                float dx = Input.GetAxis("Mouse X") * 120f * lookSens;
-                float dy = Input.GetAxis("Mouse Y") * 120f * lookSens;
+                float dx = Input.GetAxis("Mouse X") * 120f * LookSens;
+                float dy = Input.GetAxis("Mouse Y") * 120f * LookSens;
                 yaw += dx; pitch -= dy;
             }
             if (Input.GetKey(KeyCode.LeftArrow)) yaw -= 80f * Time.unscaledDeltaTime;

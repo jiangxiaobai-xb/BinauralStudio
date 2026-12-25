@@ -80,6 +80,8 @@ namespace SpatialTheater
         RectTransform mixRoot;
         RectTransform spatialCard, bassCard;
         Text fileText, timeText, stateText, hintText, hintText2, masterValText, statusBig, modeText;
+        UiSlider keySensBar;
+        Text keySensVal;
         string lastDvKey; float dvNoticeUntil;
         Text chTitle, chCount;
         RectTransform progressFill;
@@ -1536,8 +1538,22 @@ namespace SpatialTheater
                 keyBtnTexts.Add(b.transform.Find("Label").GetComponent<Text>());
                 keyBtnIds.Add(a.id);
             }
-            keyStatusText = UiKit.Label(keyOverlay, "KStatus", "点击动作旁边的按键按钮，然后按下新按键；ESC 取消。", 12, 18, 596, 940, 26, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            UiKit.Label(keyOverlay, "KSensLabel", "上帝视角灵敏度  GOD-VIEW SENS", 12, 18, 562, 230, 28, UiKit.TextMain, TextAnchor.MiddleLeft);
+            keySensBar = UiKit.Slider(keyOverlay, "KSensBar", 260, 562, 420, 30, 0.03f, 1.2f, OnGodViewSensChanged);
+            keySensVal = UiKit.Label(keyOverlay, "KSensVal", "0.16", 12, 700, 562, 90, 28, UiKit.TextMain, TextAnchor.MiddleRight);
+            float gs = SettingsStore.Current.godViewSens;
+            keySensBar.SetValue(gs);
+            keySensVal.text = gs.ToString("0.00");
+            keyStatusText = UiKit.Label(keyOverlay, "KStatus", "点击动作旁边的按键按钮，然后按下新按键；ESC 取消。", 12, 18, 600, 940, 26, UiKit.TextFaint, TextAnchor.MiddleLeft);
             keyOverlay.gameObject.SetActive(false);
+        }
+
+        void OnGodViewSensChanged(float val)
+        {
+            SettingsStore.Current.godViewSens = Mathf.Clamp(val, 0.03f, 1.2f);
+            SettingsStore.MarkDirty();
+            if (keySensVal != null) keySensVal.text = val.ToString("0.00");
+            Debug.Log(string.Format("[ST][UI] god-view sens -> {0:0.00}", val));
         }
 
         void OnKeysClicked() { ShowTab(TabKeys); }
@@ -1600,6 +1616,12 @@ namespace SpatialTheater
         public void RefreshKeybindUI()
         {
             RefreshHintTexts();
+            if (keySensBar != null)
+            {
+                float gs = Mathf.Clamp(SettingsStore.Current.godViewSens, 0.03f, 1.2f);
+                if (!keySensBar.dragging) keySensBar.SetValue(gs);
+                if (keySensVal != null) keySensVal.text = gs.ToString("0.00");
+            }
             for (int i = 0; i < keyBtnTexts.Count && i < keyBtnIds.Count; i++)
             {
                 if (keyBtnTexts[i] == null) continue;
