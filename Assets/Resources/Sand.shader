@@ -109,8 +109,10 @@ Shader "SpatialTheater/Sand"
                 float3 N = normalize(i.worldN);
                 float3 L = normalize(_WorldSpaceLightPos0.xyz);
                 float ndl = saturate(dot(N, L));
-                float3 lit = sand * (_LightColor0.rgb * (0.25 + ndl * 0.85) + ShadeSH9(float4(N, 1)) * 0.6);
-                lit = lerp(lit, float3(0.97, 0.99, 1.0) * (0.75 + 0.35 * ndl), foam);
+                float3 light = _LightColor0.rgb * (0.25 + ndl * 0.85) + ShadeSH9(float4(N, 1)) * 0.6;
+                float3 lit = sand * light;
+                // v42.3: shoreline foam follows the scene light (was hardcoded white -> glowed at night)
+                lit = lerp(lit, float3(0.97, 0.99, 1.0) * light * 1.35, foam);
 
                 fixed4 o = fixed4(lit, 1);
                 UNITY_APPLY_FOG(i.fogCoord, o);

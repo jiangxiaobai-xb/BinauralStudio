@@ -1,5 +1,10 @@
 # Changelog
 
+## v42.3 — 岸边浪花贴图跟着光照变暗
+
+- `Sand.shader` 岸线泡沫原先把颜色硬编码成白色 `(0.97,0.99,1.0)`，夜里也发亮 → 改为乘场景光照（`_LightColor0` + `ShadeSH9`），黑天自然变暗
+- v42.2 是海面泡沫（Ocean.shader）的同类修复
+
 ## v42.2 — 夜晚海面不再发白
 
 - 海面 shader（Ocean.shader）：泡沫亮度改随太阳高度衰减（`foamLight = lerp(0.16, 1.0, saturate(sunDir.y * 3.0))`），夜里泡沫不再亮白
