@@ -1,5 +1,12 @@
 # Changelog
 
+## v42.34 — 虚拟声卡多声道采集
+
+- `staudioin.dll`：内部环形缓冲由 2 声道改为最多 16 声道（原生 mix format 解码 + 48 kHz 重采样），新增 `STAI_ReadAudioCh` / `STAI_CaptureChannels` / `STAI_ChannelMask`，原立体声接口保留兼容
+- 虚拟声卡面板新增「声道 立体声 / 多声道」按钮（Settings `lineInputMulti`，默认关）：多声道模式按设备 `dwChannelMask` 映射声道名（无 mask 时按 FL FR FC LFE BL BR SL SR TFL TFR TBL TBR … 回退），每路独立 voice 进 HRTF/房间/EQ，替代原「立体声 + 强制 12 路上混」
+- 状态行显示当前采集模式与通道数（如"多声道 16ch"），日志输出 `mode=multi/16ch mask=0x…`
+- 已验证 CABLE Output 设备 16ch 采集链路（DLL 单独读取 16 路成功）；尚未实机听感测试
+
 ## v42.33 — 上帝视角 UI 修整
 
 - 按键设置页底部两个上帝视角控件（灵敏度滑块 + 「上帝视角下快捷按键生效」开关）原来 x=260..1120 超出 1000 宽面板 → 重排到面板内（灵敏度 18–612，快捷开关 632–930）

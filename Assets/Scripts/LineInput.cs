@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -29,6 +30,10 @@ namespace SpatialTheater
         static long liveOrigin;
         static long liveShift;
         static volatile float livePeak;
+        static int liveCapCh = 2;
+        static bool liveMulti = false;
+        public static int CapturedChannels { get { return liveCapCh; } }
+        public static bool MultiMode { get { return liveMulti; } }
         public static float Peak { get { return livePeak; } }
         public static float GainDb { get { return SettingsStore.Current.lineInputDb; } }
         public static void SetGainDb(float db)
@@ -54,6 +59,12 @@ namespace SpatialTheater
         static extern long STAI_AudioPos();
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         static extern int STAI_ReadAudioAt(long startFrame, float[] dstStereo, int frames);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_ReadAudioCh(long startFrame, float[] dst, int frames, int channels);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_CaptureChannels();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern uint STAI_ChannelMask();
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         static extern float STAI_GetRms();
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -128,6 +139,46 @@ namespace SpatialTheater
                 return sb.ToString();
             }
             catch { return "(unknown)"; }
+        }
+
+        static readonly string[] WinMaskNames =
+        {
+            "FL", "FR", "FC", "LFE", "BL", "BR", "FLC", "FRC", "BC", "SL", "SR",
+            "TC", "TFL", "TFC", "TFR", "TBL", "TBC", "TBR"
+        };
+        static readonly string[] FallbackNames =
+        {
+            "FL", "FR", "FC", "LFE", "BL", "BR", "SL", "SR",
+            "TFL", "TFR", "TBL", "TBR", "FLC", "FRC", "BC"
+        };
+
+        static string[] NamesFromMask(uint mask, int count)
+        {
+            var list = new List<string>();
+            if (mask != 0)
+            {
+                for (int bit = 0; bit < WinMaskNames.Length; bit++)
+                    if ((mask & (1u << bit)) != 0) list.Add(WinMaskNames[bit]);
+            }
+            int i = 0;
+            while (list.Count < count)
+            {
+                string nm = i < FallbackNames.Length ? FallbackNames[i] : ("CH" + (i + 1));
+                bool dup = false;
+                for (int k = 0; k < list.Count; k++) if (list[k] == nm) { dup = true; break; }
+                if (!dup) list.Add(nm);
+                i++;
+                if (i > 32) break;
+            }
+            return list.GetRange(0, Mathf.Min(count, list.Count)).ToArray();
+        }
+
+        public static void SetMultiMode(bool on)
+        {
+            SettingsStore.Current.lineInputMulti = on;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Line] capture mode=" + (on ? "multi" : "stereo"));
+            if (inst != null) inst.RebuildAfterGap(deviceIndex);
         }
 
         static int PickDefaultDevice()
@@ -241,18 +292,34 @@ namespace SpatialTheater
             try
             {
                 StreamingPcm.liveClipFactory = MakeClip;
-                var chs = ChannelLayout.BuildChannels("stereo", 2);
-                string[] paths = { "live:L", "live:R" };
-                if (SettingsStore.Current.forceAllChannels)
+                int capChNow = 2; uint capMask = 0;
+                try { capChNow = STAI_CaptureChannels(); capMask = STAI_ChannelMask(); } catch { }
+                liveMulti = SettingsStore.Current.lineInputMulti && capChNow > 2;
+                liveCapCh = liveMulti ? Mathf.Clamp(capChNow, 1, 16) : 2;
+                List<ChannelInfo> chs;
+                string[] paths;
+                if (liveMulti)
                 {
-                    chs = ChannelLayout.BuildChannels("7.1.4", 12);
+                    string[] names = NamesFromMask(capMask, liveCapCh);
+                    chs = ChannelLayout.BuildChannelsFromNames(names);
                     paths = new string[chs.Count];
-                    for (int i = 0; i < chs.Count; i++)
+                    for (int i = 0; i < chs.Count; i++) paths[i] = "live:M" + i;
+                }
+                else
+                {
+                    chs = ChannelLayout.BuildChannels("stereo", 2);
+                    paths = new string[] { "live:L", "live:R" };
+                    if (SettingsStore.Current.forceAllChannels)
                     {
-                        string n = chs[i].name;
-                        if (n == "FR" || n == "BR" || n == "SR" || n == "TFR" || n == "TBR") paths[i] = "live:R";
-                        else if (n == "FC" || n == "LFE") paths[i] = "live:C";
-                        else paths[i] = "live:L";
+                        chs = ChannelLayout.BuildChannels("7.1.4", 12);
+                        paths = new string[chs.Count];
+                        for (int i = 0; i < chs.Count; i++)
+                        {
+                            string n = chs[i].name;
+                            if (n == "FR" || n == "BR" || n == "SR" || n == "TFR" || n == "TBR") paths[i] = "live:R";
+                            else if (n == "FC" || n == "LFE") paths[i] = "live:C";
+                            else paths[i] = "live:L";
+                        }
                     }
                 }
                 engine.BuildVoices(chs.ToArray(), paths, LiveSamples, null);
@@ -264,7 +331,8 @@ namespace SpatialTheater
                 int dr = 0, dc = 0, nm = 0;
                 try { dr = STAI_DeviceRate(); dc = STAI_DeviceChannels(); nm = STAI_NativeMode(); } catch { }
                 Debug.Log("[ST][Line] started dev=" + device + " voices=" + engine.voices.Count +
-                          " fmt=" + dr + "Hz/" + dc + "ch native=" + (nm != 0 ? "yes(downmix in dll)" : "no(win convert)"));
+                          " fmt=" + dr + "Hz/" + dc + "ch native=" + (nm != 0 ? "yes" : "no(win convert)") +
+                          " mode=" + (liveMulti ? ("multi/" + liveCapCh + "ch mask=0x" + capMask.ToString("X")) : "stereo"));
             }
             catch (Exception e)
             {
@@ -325,6 +393,7 @@ namespace SpatialTheater
             public long played = -1;
             public int n = -1;
             public float[] l = new float[0], r = new float[0], c = new float[0];
+            public float[] pcm = new float[0];
         }
         static readonly object blockLock = new object();
         static readonly BlockCache blockCache = new BlockCache();
@@ -332,13 +401,18 @@ namespace SpatialTheater
         static void RenderBlock(int session, long played, int n)
         {
             if (blockCache.session == session && blockCache.played == played && blockCache.n == n) return;
-            if (blockCache.l.Length < n)
+            int capCh = Mathf.Clamp(liveCapCh, 1, 16);
+            int stride = liveMulti ? capCh : 2;
+            if (!liveMulti)
             {
-                blockCache.l = new float[n];
-                blockCache.r = new float[n];
-                blockCache.c = new float[n];
+                if (blockCache.l.Length < n)
+                {
+                    blockCache.l = new float[n];
+                    blockCache.r = new float[n];
+                    blockCache.c = new float[n];
+                }
             }
-            if (rawScratch.Length < n * 2) rawScratch = new float[n * 2];
+            if (rawScratch.Length < n * stride) rawScratch = new float[n * stride];
             long total = 0; int got = 0; long target = 0;
             try
             {
@@ -347,21 +421,38 @@ namespace SpatialTheater
                 long shift = Interlocked.Read(ref liveShift);
                 target = origin + played - JitterFrames - shift;
                 if (target < 0) target = 0;
-                got = STAI_ReadAudioAt(target, rawScratch, n);
+                got = STAI_ReadAudioCh(target, rawScratch, n, stride);
             }
             catch { got = 0; }
             float g = Mathf.Pow(10f, SettingsStore.Current.lineInputDb / 20f);
             float peak = 0f;
-            float[] L = blockCache.l, R = blockCache.r, C = blockCache.c;
-            for (int i = 0; i < n; i++)
+            if (liveMulti)
             {
-                float l = i < got ? rawScratch[i * 2] * g : 0f;
-                float r = i < got ? rawScratch[i * 2 + 1] * g : 0f;
-                l = SoftLimit(l); r = SoftLimit(r);
-                L[i] = l; R[i] = r;
-                C[i] = SoftLimit(0.5f * (l + r));
-                float a = Mathf.Abs(l); if (a > peak) peak = a;
-                a = Mathf.Abs(r); if (a > peak) peak = a;
+                if (blockCache.pcm.Length < n * capCh) blockCache.pcm = new float[n * capCh];
+                float[] P = blockCache.pcm;
+                for (int i = 0; i < n; i++)
+                {
+                    for (int c = 0; c < capCh; c++)
+                    {
+                        float v = i < got ? SoftLimit(rawScratch[i * capCh + c] * g) : 0f;
+                        P[i * capCh + c] = v;
+                        float a = Mathf.Abs(v); if (a > peak) peak = a;
+                    }
+                }
+            }
+            else
+            {
+                float[] L = blockCache.l, R = blockCache.r, C = blockCache.c;
+                for (int i = 0; i < n; i++)
+                {
+                    float l = i < got ? rawScratch[i * 2] * g : 0f;
+                    float r = i < got ? (capCh > 1 ? rawScratch[i * 2 + 1] * g : l) : 0f;
+                    l = SoftLimit(l); r = SoftLimit(r);
+                    L[i] = l; R[i] = r;
+                    C[i] = SoftLimit(0.5f * (l + r));
+                    float a = Mathf.Abs(l); if (a > peak) peak = a;
+                    a = Mathf.Abs(r); if (a > peak) peak = a;
+                }
             }
             livePeak = Mathf.Max(livePeak * 0.85f, peak);
             blockCache.session = session;
@@ -394,9 +485,23 @@ namespace SpatialTheater
                         lock (blockLock) RenderBlock(st.session, st.played, n);
                     }
                     catch { }
-                    float[] src = st.channel == 0 ? blockCache.l : (st.channel == 1 ? blockCache.r : blockCache.c);
-                    if (src.Length >= n) System.Array.Copy(src, 0, data, 0, n);
-                    else for (int z = 0; z < n; z++) data[z] = z < src.Length ? src[z] : 0f;
+                    if (liveMulti)
+                    {
+                        int cap = Mathf.Clamp(liveCapCh, 1, 16);
+                        float[] P = blockCache.pcm;
+                        int ch = st.channel;
+                        for (int z = 0; z < n; z++)
+                        {
+                            int idx = z * cap + ch;
+                            data[z] = idx < P.Length && ch < cap ? P[idx] : 0f;
+                        }
+                    }
+                    else
+                    {
+                        float[] src = st.channel == 0 ? blockCache.l : (st.channel == 1 ? blockCache.r : blockCache.c);
+                        if (src.Length >= n) System.Array.Copy(src, 0, data, 0, n);
+                        else for (int z = 0; z < n; z++) data[z] = z < src.Length ? src[z] : 0f;
+                    }
                     st.played += n;
                 });
             return clip;

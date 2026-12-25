@@ -41,7 +41,15 @@ namespace SpatialTheater
             if (!string.IsNullOrEmpty(path) && path.StartsWith("live:"))
             {
                 live = true;
-                liveChannel = path.EndsWith(":R") ? 1 : (path.EndsWith(":C") ? 2 : 0);
+                if (path.StartsWith("live:M"))
+                {
+                    int mi;
+                    liveChannel = int.TryParse(path.Substring(6), out mi) ? mi : 0;
+                }
+                else
+                {
+                    liveChannel = path.EndsWith(":R") ? 1 : (path.EndsWith(":C") ? 2 : 0);
+                }
             }
         }
 

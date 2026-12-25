@@ -70,6 +70,7 @@ namespace SpatialTheater
         Text headMotionVal;
         Text headMotionLevelText;
         Text lineInputBtnText, lineInputDevText;
+    Text lineInputChBtnText;
         RectTransform lineGuidePopup;
         float lineUiNext;
         UiToggle abToggle;
@@ -1220,6 +1221,14 @@ namespace SpatialTheater
             UiKit.Button(root, "LineDevBtn", "换设备", 12, 292, 670, 86, 30, delegate { if (controller != null) controller.CycleLineInputDevice(); });
             UiKit.Button(root, "LineGuideBtn", "安装引导", 12, 380, 670, 88, 30, delegate { OpenLineGuide(); });
             UiKit.Button(root, "LineBgBtn", "背景图", 12, 470, 670, 74, 30, delegate { if (controller != null) controller.PickLineBackground(); });
+            var lineChBtn = UiKit.Button(root, "LineChBtn", "声道 立体声", 12, 552, 670, 190, 30, delegate {
+                LineInput.SetMultiMode(!SettingsStore.Current.lineInputMulti);
+                if (lineInputChBtnText != null)
+                    lineInputChBtnText.text = SettingsStore.Current.lineInputMulti ? "声道 多声道" : "声道 立体声";
+            });
+            lineInputChBtnText = lineChBtn.transform.Find("Label").GetComponent<Text>();
+            if (lineInputChBtnText != null)
+                lineInputChBtnText.text = SettingsStore.Current.lineInputMulti ? "声道 多声道" : "声道 立体声";
             lineInputDevText = UiKit.Label(root, "LineStatus", "", 11, 16, 704, W - 32, 24, UiKit.TextFaint, TextAnchor.MiddleLeft);
             UiKit.Label(root, "LineGainLabel", "采集音量", 12, 16, 738, 80, 28, UiKit.TextDim, TextAnchor.MiddleLeft);
             lineGainBar = UiKit.Slider(root, "LineGainBar", 100, 738, 330, 28, -24f, 12f, OnLineGainChanged);
@@ -3337,7 +3346,7 @@ namespace SpatialTheater
             {
                 int pct = Mathf.RoundToInt(Mathf.Clamp01(LineInput.lastRms * 4f) * 100f);
                 int pk = Mathf.RoundToInt(Mathf.Clamp01(LineInput.Peak) * 100f);
-                lineInputDevText.text = "正在监听：" + LineInput.CurrentDeviceName + "  ·  电平 " + pct + "%  峰值 " + pk + "%" + (pk >= 99 ? "（过大，请调低采集音量）" : "");
+                lineInputDevText.text = "正在监听：" + LineInput.CurrentDeviceName + "  ·  " + (LineInput.MultiMode ? ("多声道 " + LineInput.CapturedChannels + "ch") : "立体声") + "  ·  电平 " + pct + "%  峰值 " + pk + "%" + (pk >= 99 ? "（过大，请调低采集音量）" : "");
             }
             else if (!LineInput.HasDevices)
             {

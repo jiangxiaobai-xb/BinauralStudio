@@ -128,6 +128,25 @@ namespace SpatialTheater
             return new Vector3(0f, 1.2f, -1.6f);
         }
 
+        public static List<ChannelInfo> BuildChannelsFromNames(string[] names)
+        {
+            var list = new List<ChannelInfo>();
+            if (names == null) return list;
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = string.IsNullOrEmpty(names[i]) ? ("CH" + (i + 1)) : names[i];
+                var ci = new ChannelInfo
+                {
+                    index = i,
+                    name = name,
+                    isLfe = name == "LFE",
+                };
+                ci.position = ci.isLfe ? new Vector3(0f, 0.4f, 2.6f) : PositionOf(name);
+                list.Add(ci);
+            }
+            return list;
+        }
+
         public static List<ChannelInfo> BuildChannels(string layout, int channels)
         {
             var list = new List<ChannelInfo>();
