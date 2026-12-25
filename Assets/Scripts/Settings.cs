@@ -32,7 +32,7 @@ namespace SpatialTheater
     [Serializable]
     public class SettingsData
     {
-        public int version = 23;
+        public int version = 24;
         public string outputMode = "binaural"; // "binaural" (HRTF) | "5.1" | "7.1" (real speakers)
         public float masterDb = -6f;          // -40..0 dB
         public bool masterMuted = false;
@@ -82,6 +82,14 @@ namespace SpatialTheater
         public bool godRayTrace = false;        // v42.26: god-view acoustic reflection ray visualisation (experimental, default off)
         public int godRayMode = 0;              // v42.26: 0 = ripple wavefront, 1 = arrows + flowing dot
         public bool godRayAlways = false;       // v42.28: always show all speakers (ignore which ones are sounding)
+        // v42.31 (phase B): sound field heat map
+        public bool godField = false;           // show the field map slice in god view
+        public int godFieldMode = 0;            // 0 total SPL, 1 direct, 2 reflected, 3 reflection ratio
+        public float godFieldHeight = 1.2f;     // slice height (m)
+        public int godFieldRes = 48;            // grid resolution 32/48/64
+        public bool godFieldScreen = true;      // big screen occludes direct paths
+        public bool godFieldBlocker = false;    // virtual blocker box on/off
+        public float godFieldBlockerX = 0f, godFieldBlockerY = 1f, godFieldBlockerZ = 0.6f;
         // v42: time-of-day sky / lighting
         public bool todEnabled = true;          // master switch for the TOD sky + lighting
         public float todHour = 12.5f;           // 0..24 h
@@ -329,6 +337,22 @@ namespace SpatialTheater
             if (d.version < 21) d.foamOffset = 0.00f;
             if (d.version < 22) { d.godRayTrace = false; d.godRayMode = 0; }
             if (d.version < 23) d.godRayAlways = false;
+            if (d.version < 24)
+            {
+                d.godField = false; d.godFieldMode = 0; d.godFieldHeight = 1.2f; d.godFieldRes = 48;
+                d.godFieldScreen = true; d.godFieldBlocker = false;
+                d.godFieldBlockerX = 0f; d.godFieldBlockerY = 1f; d.godFieldBlockerZ = 0.6f;
+            }
+            d.godFieldMode = Mathf.Clamp(d.godFieldMode, 0, 3);
+            if (d.godFieldRes != 32 && d.godFieldRes != 48 && d.godFieldRes != 64) d.godFieldRes = 48;
+            if (float.IsNaN(d.godFieldHeight) || float.IsInfinity(d.godFieldHeight)) d.godFieldHeight = 1.2f;
+            d.godFieldHeight = Mathf.Clamp(d.godFieldHeight, 0f, RoomBuilder.Height - 0.05f);
+            if (float.IsNaN(d.godFieldBlockerX) || float.IsInfinity(d.godFieldBlockerX)) d.godFieldBlockerX = 0f;
+            if (float.IsNaN(d.godFieldBlockerY) || float.IsInfinity(d.godFieldBlockerY)) d.godFieldBlockerY = 1f;
+            if (float.IsNaN(d.godFieldBlockerZ) || float.IsInfinity(d.godFieldBlockerZ)) d.godFieldBlockerZ = 0.6f;
+            d.godFieldBlockerY = 1f;
+            d.godFieldBlockerX = Mathf.Clamp(d.godFieldBlockerX, -4f, 4f);
+            d.godFieldBlockerZ = Mathf.Clamp(d.godFieldBlockerZ, -4.2f, 2.5f);
             d.godRayMode = Mathf.Clamp(d.godRayMode, 0, 1);
             if (float.IsNaN(d.foamOffset) || float.IsInfinity(d.foamOffset)) d.foamOffset = 0.04f;
             d.foamOffset = Mathf.Clamp(d.foamOffset, -0.8f, 1.2f);
@@ -338,7 +362,7 @@ namespace SpatialTheater
             d.todHour = TimeOfDay.WrapHour(d.todHour);
             if (float.IsNaN(d.todDayMinutes) || float.IsInfinity(d.todDayMinutes)) d.todDayMinutes = 6f;
             d.todDayMinutes = Mathf.Clamp(d.todDayMinutes, 1f, 60f);
-            d.version = 23;
+            d.version = 24;
             d.reverbMix = Mathf.Clamp(d.reverbMix, 0f, 1f);
             if (float.IsNaN(d.panelPosX) || float.IsInfinity(d.panelPosX)) d.panelPosX = 1.46f;
             if (float.IsNaN(d.panelPosY) || float.IsInfinity(d.panelPosY)) d.panelPosY = 1.00f;

@@ -37,9 +37,14 @@ Windows / VR spatial-audio renderer & processor built with Unity 2022.3: multich
 
 *God-view reflection rays (arrow mode) — 1st–2nd order specular paths from the speakers to the listener.*
 
+![Sound field map](docs/screenshots/sound-field-map.jpg)
+
+*Sound field map (v42.31) — horizontal SPL slice in god view, computed from the live speaker levels, directivity, room material reflectivity and occlusion.*
+
 These features live under the **实验玩法 EXPERIMENTS** tab and are **off by default**. They are visual / analysis aids only: none of them touches the audio rendering path and they cost nothing when disabled.
 
 - **God-view acoustic ray tracing** (v42.26–v42.30): press `G` for the overhead observer camera; the separate **上帝视角声线 GOD-VIEW RAYS** panel toggles geometric reflection paths (image-source method, 1st–2nd order against the room walls / floor / ceiling, attenuated by the selected room materials), switches between *ripple* and *arrow* display, and an *always-show* mode. The selected / hovered speaker is highlighted (orange, 1–2 orders); other speakers that are actually carrying signal are drawn in cyan (1st order).
+- **Sound field map** (v42.31): a horizontal heatmap slice through the room (default ear height 1.2 m) showing relative SPL — direct (1/r² + optional directivity + occlusion) and 1st–2nd order reflections weighted by the room materials. Four modes (total / direct / reflected / reflection ratio), adjustable slice height and resolution (32/48/64), big-screen occlusion plus a draggable virtual blocker. Computed on a worker thread (~18 ms per 48×48 grid) and refreshed ~2.5 Hz only while visible in god view.
 - Source directivity (speaker orientation affects the sound), A/B bypass, ADM object drag offsets, binaural head micro-motion, virtual sound-card line input and the embedded web-browser panel.
 
 ## Run

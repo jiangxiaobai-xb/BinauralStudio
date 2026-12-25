@@ -17,6 +17,8 @@ namespace SpatialTheater
         public DesktopRig rig;
         public bool active = false;
         public GodRayTrace rayTrace;   // v42.26: experimental reflection ray visualisation
+        public GodFieldMap fieldMap;   // v42.31: experimental sound field heat map
+        public Transform Cam { get { return cam != null ? cam.transform : null; } }
 
         Camera cam;
         Transform room;
@@ -29,6 +31,10 @@ namespace SpatialTheater
         GameObject marker;
         PlacementController placement;
         bool groundDrag = false;
+        bool blockerDrag = false;   // v42.31: dragging the virtual field blocker
+        Plane blockerDragPlane;
+        Vector3 blockerDragOffset;
+        bool blockerHover = false;
         bool markerHover = false;
         Plane groundDragPlane;
         Vector3 groundDragStartHit;
@@ -161,6 +167,9 @@ namespace SpatialTheater
                     rig.SetCursor(false);
                 }
                 cam.enabled = true;
+                // v42.31: make the god camera Camera.main while active so UI raycasts hit panels in front of it
+                if (cam != null) cam.gameObject.tag = "MainCamera";
+                if (rig != null && rig.cam != null) rig.cam.gameObject.tag = "Untagged";
                 marker.SetActive(true);
                 if (wallHidden != null) for (int i = 0; i < wallHidden.Length; i++) wallHidden[i] = false;
                 SetWalls(true);
@@ -184,7 +193,7 @@ namespace SpatialTheater
                 hasSavedPose = true;
                 Debug.Log(string.Format("[ST][God] pose saved pos=({0:F2},{1:F2},{2:F2}) yaw={3:F1} pitch={4:F1}",
                     savedPos.x, savedPos.y, savedPos.z, savedYaw, savedPitch));
-                groundDrag = false; markerHover = false;
+                groundDrag = false; markerHover = false; blockerDrag = false; blockerHover = false; FieldBlockerHandle.draggingAny = false;
                 if (placement != null)
                 {
                     if (placement.Active) placement.Exit();
@@ -192,6 +201,8 @@ namespace SpatialTheater
                     placement.blockInput = false;
                 }
                 cam.enabled = false;
+                if (cam != null) cam.gameObject.tag = "Untagged";
+                if (rig != null && rig.cam != null) rig.cam.gameObject.tag = "MainCamera";
                 marker.SetActive(false);
                 if (wallHidden != null) for (int i = 0; i < wallHidden.Length; i++) wallHidden[i] = false;
                 SetWalls(false);
@@ -212,10 +223,12 @@ namespace SpatialTheater
                 // v41.26: god view is desktop-only; ignore G in VR and leave god view if VR takes over
                 if (active) SetActive(false);
                 if (rayTrace != null) rayTrace.Tick(false);
+                if (fieldMap != null) fieldMap.Tick(false);
                 return;
             }
             if (Input.GetKeyDown(KeyCode.G)) SetActive(!active);
             if (rayTrace != null) rayTrace.Tick(active);
+            if (fieldMap != null) fieldMap.Tick(active);
             if (!active) return;
 
             // v42.30: fixes "cursor disappears in god view" — if placement mode was exited while god
@@ -278,7 +291,53 @@ namespace SpatialTheater
                 groundDragStartRigPos = rig.transform.position;
                 placementBlock(true);
             }
-            if (placement != null) placement.blockInput = groundDrag || markerHover;
+            // v42.31: drag the virtual field blocker (horizontal plane, y kept at its centre height)
+            blockerHover = false;
+            RaycastHit bhit = default(RaycastHit);
+            if (!overUi && !groundDrag && !markerHover && fieldMap != null && fieldMap.Blocker != null
+                && fieldMap.Blocker.gameObject.activeInHierarchy)
+            {
+                RaycastHit[] bhs = Physics.RaycastAll(mray, 60f);
+                float bestB = float.MaxValue;
+                for (int i = 0; i < bhs.Length; i++)
+                {
+                    if (bhs[i].collider == null) continue;
+                    if (bhs[i].collider.GetComponent<FieldBlockerHandle>() == null) continue;
+                    if (bhs[i].distance < bestB) { bestB = bhs[i].distance; bhit = bhs[i]; blockerHover = true; }
+                }
+            }
+            if (blockerDrag)
+            {
+                if (Input.GetMouseButton(0))
+                {
+                    float enter;
+                    if (blockerDragPlane.Raycast(mray, out enter))
+                    {
+                        Vector3 hitP = mray.GetPoint(enter);
+                        Vector3 p = hitP + blockerDragOffset;
+                        p.x = Mathf.Clamp(p.x, -RoomBuilder.Width * 0.5f + 0.3f, RoomBuilder.Width * 0.5f - 0.3f);
+                        p.z = Mathf.Clamp(p.z, RoomBuilder.BackZ + 0.4f, RoomBuilder.FrontZ - 0.4f);
+                        p.y = 1.0f;
+                        fieldMap.Blocker.position = p;
+                    }
+                }
+                if (Input.GetMouseButtonUp(0))
+                {
+                    blockerDrag = false;
+                    FieldBlockerHandle.draggingAny = false;
+                    fieldMap.SaveBlockerSettings();
+                    placementBlock(false);
+                }
+            }
+            else if (blockerHover && Input.GetMouseButtonDown(0) && !overUi)
+            {
+                blockerDrag = true;
+                blockerDragPlane = new Plane(-cam.transform.forward, bhit.point);
+                blockerDragOffset = fieldMap.Blocker.position - bhit.point;
+                FieldBlockerHandle.draggingAny = true;
+                placementBlock(true);
+            }
+            if (placement != null) placement.blockInput = groundDrag || markerHover || blockerDrag || blockerHover;
 
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             float h = 0f, v = 0f, u = 0f;

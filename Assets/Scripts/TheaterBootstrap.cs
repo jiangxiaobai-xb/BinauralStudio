@@ -87,6 +87,7 @@ namespace SpatialTheater
         float cliRange = -1f;
         float cliReverb = -1f;
         bool summonOnStart = false;
+        bool cliGodView = false;
         float resumeTime = -1f;
         bool resumePlay = false;
         bool enterPlaceOnLoad = false;
@@ -112,7 +113,6 @@ namespace SpatialTheater
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a == "-allch") { st.forceAllChannels = true; Debug.Log("[ST][AllCh] -allch CLI flag -> ON"); }
             // v42.26: god-view reflection ray CLI overrides (for automated checks)
-            bool cliGodView = false;
             foreach (string a in Environment.GetCommandLineArgs())
             {
                 if (a == "-godray") st.godRayTrace = true;
@@ -120,6 +120,12 @@ namespace SpatialTheater
                 else if (a == "-godraymode=0") st.godRayMode = 0;
                 else if (a == "-godraymode=1") st.godRayMode = 1;
                 else if (a == "-godrayalways") st.godRayAlways = true;
+                else if (a == "-godfield") st.godField = true;
+                else if (a == "-godfieldmode=0") st.godFieldMode = 0;
+                else if (a == "-godfieldmode=1") st.godFieldMode = 1;
+                else if (a == "-godfieldmode=2") st.godFieldMode = 2;
+                else if (a == "-godfieldmode=3") st.godFieldMode = 3;
+                else if (a == "-godfieldblocker") st.godFieldBlocker = true;
                 else if (a == "-godview") cliGodView = true;
                 else if (a == "-tab=exp") cliTab = 1;
                 else if (a == "-tab=mix") cliTab = 0;
@@ -290,6 +296,12 @@ namespace SpatialTheater
             rayTrace.placement = placer;
             rayTrace.rig = desktopRig;
             if (godView != null) godView.rayTrace = rayTrace;
+            // ---- v42.31: god-view sound field heat map (experimental, phase B)
+            var fmGo = new GameObject("GodFieldMap");
+            var fieldMap = fmGo.AddComponent<GodFieldMap>();
+            fieldMap.engine = engine;
+            fieldMap.rig = desktopRig;
+            if (godView != null) godView.fieldMap = fieldMap;
             if (cliGodView) Invoke("CliEnterGodView", 3.0f);
 
             // ---- lyric page on the big screen
@@ -1173,7 +1185,7 @@ namespace SpatialTheater
                 ui.RebuildRows();
                 if (cliReverb >= 0f) engine.SetReverbMix(cliReverb);
                 ui.Select(0);
-                if (summonOnStart) ui.SummonPanel();
+                if (summonOnStart && !cliGodView) ui.SummonPanel();
                 busy = false;
                 statusLine = "";
                 if (!diagnosticMode) { SettingsStore.Current.lastFile = path; SettingsStore.Current.lastPosition = 0f; SettingsStore.MarkDirty(); }
@@ -1244,7 +1256,7 @@ namespace SpatialTheater
                     engine.SetReverbMix(cliReverb);
                 }
                 ui.Select(Mathf.Clamp(SettingsStore.Current.selectedChannel, 0, Mathf.Max(0, engine.voices.Count - 1)));
-                if (summonOnStart) ui.SummonPanel();
+                if (summonOnStart && !cliGodView) ui.SummonPanel();
                 busy = false;
                 statusLine = "";
                 if (!diagnosticMode) { SettingsStore.Current.lastFile = path; SettingsStore.Current.lastPosition = 0f; SettingsStore.MarkDirty(); }
@@ -1330,6 +1342,11 @@ namespace SpatialTheater
                 godView.SetActive(true);
                 Debug.Log("[ST][Ray] CLI enter god view");
             }
+        }
+
+        void CliSummonAfterGod()
+        {
+            if (ui != null && !ui.PanelSummoned) ui.SummonPanel();
         }
 
         IEnumerator PlacementTestRoutine()

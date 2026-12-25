@@ -50,8 +50,13 @@ namespace SpatialTheater
         // ---- v40.3 experimental panel (behind camera): source directivity
         Canvas expCanvas;
         Canvas godRayCanvas;
+        Canvas fieldCanvas;
+        bool lastGodLayout = false;
         UiToggle dirToggle, admOffsetToggle, godRayToggle, godRayAlwaysToggle;
         Text godRayModeText;
+        UiToggle fieldToggle, fieldScreenToggle, fieldBlockerToggle;
+        UiSlider fieldHeightBar;
+        Text fieldHeightVal, fieldModeText, fieldResText, fieldStatsText;
         UiSlider dirWeightBar, dirPowerBar, avLeadBar;
         Text dirWeightVal, dirPowerVal, avLeadVal;
         Text wallMatText, floorMatText, ceilingMatText, roomReflectText;
@@ -253,6 +258,7 @@ namespace SpatialTheater
             BuildTodPanel();
             BuildExpPanel();
             BuildGodRayPanel();
+            BuildFieldPanel();
             BuildConsoleNav();
             ApplySavedPanelPose();
             browserCanvas.gameObject.SetActive(false);
@@ -557,6 +563,7 @@ namespace SpatialTheater
                 SetCanvasActive(mixerCanvas, t == TabMix || t == TabKeys);
                 SetCanvasActive(expCanvas, t == TabExp);
                 SetCanvasActive(godRayCanvas, t == TabExp);
+                SetCanvasActive(fieldCanvas, t == TabExp);
                 SetCanvasActive(eqCanvas, t == TabEqCross);
                 SetCanvasActive(crossCanvas, t == TabEqCross);
                 SetCanvasActive(transportCanvas, t == TabTransQueue);
@@ -605,15 +612,35 @@ namespace SpatialTheater
             // main mixer visual body is 1000x660 (canvas root is 940 tall to host key overlay)
             mixerCanvas.transform.SetPositionAndRotation(
                 consoleAnchor + consoleRot * new Vector3(500f * 0.0016f, -470f * 0.0016f, 0f), consoleRot);
-            Canvas[] subs = { expCanvas, godRayCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas, todCanvas };
+            // v42.31: in god view, the experiment tab panels follow the god camera so they stay readable/clickable
+            bool godOn = controller != null && controller.godView != null && controller.godView.active;
+            Vector3 expAnchor = consoleAnchor; Quaternion expRot = consoleRot;
+            if (godOn)
+            {
+                Transform gc = controller.godView.Cam;
+                if (gc != null)
+                {
+                    // camera-space placement: centre the experiment block on the god camera view
+                    const float blkHalfW = (580f + 560f) * 0.5f * 0.0013f;   // ~0.741 m
+                    const float blkHalfH = (184f + 238f) * 0.5f * 0.0013f;   // ~0.274 m
+                    Vector3 center = gc.position + gc.forward * 2.3f;
+                    expRot = gc.rotation;
+                    expAnchor = center - gc.right * blkHalfW + gc.up * blkHalfH;
+                }
+            }
+            Canvas[] subs = { expCanvas, godRayCanvas, fieldCanvas, eqCanvas, crossCanvas, transportCanvas, queueCanvas, presetCanvas, todCanvas };
             for (int i = 0; i < subs.Length; i++)
             {
                 if (subs[i] == null) continue;
                 float ox = 0f, oy = 0f;
                 if (subs[i] == crossCanvas) ox = 490f;                 // 均衡 470 + 20 gap, side by side
                 else if (subs[i] == godRayCanvas) ox = 580f;            // 实验玩法 560 + 20 gap, side by side
+                else if (subs[i] == fieldCanvas) { ox = 580f; oy = 184f; } // below GOD-VIEW RAYS (H 172 + 12)
                 else if (subs[i] == queueCanvas) oy = 194f;             // transport 182 + 12 gap, stacked
-                subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], consoleAnchor, consoleRot, ox, oy), consoleRot);
+                bool expSub = subs[i] == expCanvas || subs[i] == godRayCanvas || subs[i] == fieldCanvas;
+                Vector3 a = expSub ? expAnchor : consoleAnchor;
+                Quaternion r = expSub ? expRot : consoleRot;
+                subs[i].transform.SetPositionAndRotation(PlaceTopLeft(subs[i], a, r, ox, oy), r);
             }
             if (navCanvas != null)
                 navCanvas.transform.SetPositionAndRotation(
@@ -1287,6 +1314,7 @@ namespace SpatialTheater
             RefreshHeadMotionLevel();
             RefreshRoomReflectUI();
             RefreshGodRayUI();
+            RefreshGodFieldUI();
         }
 
         // ---- v42.29: standalone GOD-VIEW RAYS panel (TabExp, right of EXPERIMENTS)
@@ -1312,6 +1340,106 @@ namespace SpatialTheater
             UiKit.Label(root, "RayInfo1", "几何声学示意（镜像源法）：音箱 → 墙面/地面/天花镜面反射（1–2 阶）→ 听者（地面相机）", 11, 16, 96, W - 32, 22, UiKit.TextFaint, TextAnchor.MiddleLeft);
             UiKit.Label(root, "RayInfo2", "橙色 = 选中/悬停声道（1–2 阶）· 青色 = 当前实际发声的其他声道（1 阶）· 常显 = 忽略播放状态显示全部音箱", 11, 16, 120, W - 32, 34, UiKit.TextFaint, TextAnchor.MiddleLeft);
             RefreshGodRayUI();
+        }
+
+        // ---- v42.31: standalone SOUND FIELD MAP panel (TabExp, below GOD-VIEW RAYS)
+        void BuildFieldPanel()
+        {
+            const float W = 560f, H = 238f;
+            fieldCanvas = UiKit.WorldCanvas("FieldCanvas", new Vector3(0f, 1.3f, -1.55f),
+                Quaternion.Euler(12f, 180f, 0f), 0.0013f, W, H, transform);
+            var root = (RectTransform)fieldCanvas.transform;
+            var bg = UiKit.Rounded(root, "Bg", 0, 0, W, H, 18, UiKit.PanelBg);
+            bg.raycastTarget = true;
+            AddDragHandle(root, fieldCanvas, W - 30f, 30f);
+            UiKit.Label(root, "Title", "声场图  SOUND FIELD MAP", 12, 16, 6, 320, 22, UiKit.TextDim, TextAnchor.MiddleLeft, false, true);
+
+            UiKit.Label(root, "FieldOnLabel", "声场图", 14, 16, 44, 96, 34, UiKit.TextMain, TextAnchor.MiddleLeft);
+            fieldToggle = UiKit.Toggle(root, "FieldToggle", 112, 46, SettingsStore.Current.godField, OnFieldToggle);
+            UiKit.Label(root, "FieldModeLabel", "模式", 13, 196, 44, 50, 34, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var mb = UiKit.Button(root, "FieldModeBtn", "", 12, 250, 46, 224, 32, OnFieldModeCycle);
+            fieldModeText = mb.transform.Find("Label").GetComponent<Text>();
+
+            UiKit.Label(root, "FieldHLabel", "切面高度", 13, 16, 86, 84, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            fieldHeightBar = UiKit.Slider(root, "FieldHBar", 104, 86, 356, 30, 0f, 3.4f, OnFieldHeight);
+            fieldHeightVal = UiKit.Label(root, "FieldHVal", "1.20 m", 13, 468, 86, 76, 30, UiKit.TextMain, TextAnchor.MiddleRight);
+
+            UiKit.Label(root, "FieldScrLabel", "大屏遮挡", 13, 16, 126, 88, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            fieldScreenToggle = UiKit.Toggle(root, "FieldScrToggle", 108, 126, SettingsStore.Current.godFieldScreen, OnFieldScreenToggle);
+            UiKit.Label(root, "FieldBlkLabel", "虚拟挡板", 13, 192, 126, 86, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            fieldBlockerToggle = UiKit.Toggle(root, "FieldBlkToggle", 282, 126, SettingsStore.Current.godFieldBlocker, OnFieldBlockerToggle);
+            UiKit.Label(root, "FieldBlkHint", "挡板可在上帝视角下左键拖动", 11, 352, 128, 192, 26, UiKit.TextFaint, TextAnchor.MiddleRight);
+
+            UiKit.Label(root, "FieldResLabel", "分辨率", 13, 16, 166, 72, 30, UiKit.TextDim, TextAnchor.MiddleLeft);
+            var rb = UiKit.Button(root, "FieldResBtn", "", 12, 96, 166, 120, 30, OnFieldResCycle);
+            fieldResText = rb.transform.Find("Label").GetComponent<Text>();
+            UiKit.Label(root, "FieldModeHint", "总能量 / 直达 / 反射 / 反射占比（颜色越红越强）", 11, 232, 168, 312, 26, UiKit.TextFaint, TextAnchor.MiddleRight);
+
+            fieldStatsText = UiKit.Label(root, "FieldStats", "", 11, 16, 204, W - 32, 24, UiKit.TextFaint, TextAnchor.MiddleLeft);
+            fieldHeightBar.SetValue(SettingsStore.Current.godFieldHeight);
+            fieldHeightVal.text = SettingsStore.Current.godFieldHeight.ToString("0.00") + " m";
+            RefreshGodFieldUI();
+        }
+
+        static readonly string[] FieldModeNames = { "总能量", "直达", "反射", "反射占比" };
+
+        void OnFieldToggle(bool v)
+        {
+            SettingsStore.Current.godField = v;
+            SettingsStore.MarkDirty();
+            RefreshGodFieldUI();
+            Debug.Log("[ST][Field] field map=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnFieldModeCycle()
+        {
+            SettingsStore.Current.godFieldMode = (SettingsStore.Current.godFieldMode + 1) % 4;
+            SettingsStore.MarkDirty();
+            RefreshGodFieldUI();
+            Debug.Log("[ST][Field] mode=" + SettingsStore.Current.godFieldMode + " (" + FieldModeNames[SettingsStore.Current.godFieldMode] + ")");
+        }
+
+        void OnFieldHeight(float v)
+        {
+            SettingsStore.Current.godFieldHeight = Mathf.Clamp(v, 0f, 3.4f);
+            SettingsStore.MarkDirty();
+            if (fieldHeightVal != null) fieldHeightVal.text = SettingsStore.Current.godFieldHeight.ToString("0.00") + " m";
+        }
+
+        void OnFieldScreenToggle(bool v)
+        {
+            SettingsStore.Current.godFieldScreen = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Field] screen occlusion=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnFieldBlockerToggle(bool v)
+        {
+            SettingsStore.Current.godFieldBlocker = v;
+            SettingsStore.MarkDirty();
+            Debug.Log("[ST][Field] virtual blocker=" + (v ? "ON" : "OFF"));
+        }
+
+        void OnFieldResCycle()
+        {
+            int r = SettingsStore.Current.godFieldRes;
+            r = r == 32 ? 48 : (r == 48 ? 64 : 32);
+            SettingsStore.Current.godFieldRes = r;
+            SettingsStore.MarkDirty();
+            RefreshGodFieldUI();
+            Debug.Log("[ST][Field] res=" + r);
+        }
+
+        void RefreshGodFieldUI()
+        {
+            SettingsData d = SettingsStore.Current;
+            if (fieldToggle != null) fieldToggle.SetOn(d.godField, false);
+            if (fieldScreenToggle != null) fieldScreenToggle.SetOn(d.godFieldScreen, false);
+            if (fieldBlockerToggle != null) fieldBlockerToggle.SetOn(d.godFieldBlocker, false);
+            if (fieldModeText != null) fieldModeText.text = FieldModeNames[Mathf.Clamp(d.godFieldMode, 0, 3)];
+            if (fieldResText != null) fieldResText.text = d.godFieldRes + "×" + d.godFieldRes;
+            if (fieldHeightBar != null && !fieldHeightBar.dragging) fieldHeightBar.SetValue(d.godFieldHeight);
+            if (fieldHeightVal != null) fieldHeightVal.text = d.godFieldHeight.ToString("0.00") + " m";
         }
 
         void OnGodRayToggle(bool v)
@@ -1711,6 +1839,7 @@ namespace SpatialTheater
                 SetCanvasActive(mixerCanvas, false);
                 SetCanvasActive(expCanvas, false);
                 SetCanvasActive(godRayCanvas, false);
+                SetCanvasActive(fieldCanvas, false);
                 SetCanvasActive(eqCanvas, false);
                 SetCanvasActive(crossCanvas, false);
                 SetCanvasActive(transportCanvas, false);
@@ -2770,6 +2899,7 @@ namespace SpatialTheater
                 SetCanvasActive(mixerCanvas, false);
                 SetCanvasActive(expCanvas, false);
                 SetCanvasActive(godRayCanvas, false);
+                SetCanvasActive(fieldCanvas, false);
                 SetCanvasActive(eqCanvas, false);
                 SetCanvasActive(crossCanvas, false);
                 SetCanvasActive(transportCanvas, false);
@@ -3303,6 +3433,8 @@ namespace SpatialTheater
 
             // v42.24: god view swallows the global hotkeys unless the keybindings switch is ON
             bool godActive = controller != null && controller.godView != null && controller.godView.active;
+            if (godActive != lastGodLayout) { lastGodLayout = godActive; ApplyConsoleLayout(); }
+            if (godActive && Time.frameCount % 4 == 0) ApplyConsoleLayout();
             bool keysAllowedInGod = !godActive || SettingsStore.Current.hotkeysInGodView;
             // keyboard (all remappable via KeyBindings)
             if (keysAllowedInGod && KeyBindings.Down("browser")) { ToggleBrowser(); }
@@ -3342,6 +3474,8 @@ namespace SpatialTheater
             transRefreshTimer += Time.unscaledDeltaTime;
             if (transRefreshTimer >= 0.1f) { transRefreshTimer = 0f; RefreshTransport(); RefreshSpectrum(); if (queueCanvas != null && queueCanvas.gameObject.activeSelf) { queueDirty = true; } }
             if (queueDirty && queueCanvas != null && queueCanvas.gameObject.activeSelf) RefreshQueue();
+            if (fieldStatsText != null && fieldCanvas != null && fieldCanvas.gameObject.activeSelf && GodFieldMap.Instance != null)
+                fieldStatsText.text = GodFieldMap.Instance.StatsLine;
 
             // header
             for (int i = 0; i < rows.Count; i++) RefreshRow(i);
