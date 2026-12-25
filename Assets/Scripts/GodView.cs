@@ -34,6 +34,10 @@ namespace SpatialTheater
         Vector3 groundDragStartRigPos;
         float yaw, pitch;
         float baseSpeed = 4.0f;
+        // v42.25: keep the god camera pose for the whole app run (reset only on restart)
+        Vector3 savedPos;
+        float savedYaw, savedPitch;
+        bool hasSavedPose;
         float lookSens = 0.16f;
         // v42.20: look sensitivity comes from settings (editable in the keybindings tab)
         float LookSens { get { float v = SettingsStore.Current.godViewSens; return v > 0.001f ? v : 0.16f; } }
@@ -127,13 +131,27 @@ namespace SpatialTheater
             active = on;
             if (active)
             {
-                // default overview pose (reset each time from behind/above the room)
-                Vector3 center = new Vector3(0f, 0.9f, (RoomBuilder.FrontZ + RoomBuilder.BackZ) * 0.5f);
-                cam.transform.position = new Vector3(0f, 8.4f, RoomBuilder.BackZ - 5.2f);
-                Vector3 dir = (center - cam.transform.position).normalized;
-                cam.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
-                yaw = cam.transform.eulerAngles.y;
-                pitch = cam.transform.eulerAngles.x; if (pitch > 180f) pitch -= 360f;
+                if (hasSavedPose)
+                {
+                    // v42.25: restore the last pose (position + look) from this run
+                    cam.transform.position = savedPos;
+                    yaw = savedYaw;
+                    pitch = savedPitch;
+                }
+                else
+                {
+                    // default overview pose (first time only)
+                    Vector3 center = new Vector3(0f, 0.9f, (RoomBuilder.FrontZ + RoomBuilder.BackZ) * 0.5f);
+                    cam.transform.position = new Vector3(0f, 8.4f, RoomBuilder.BackZ - 5.2f);
+                    Vector3 dir = (center - cam.transform.position).normalized;
+                    cam.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+                    yaw = cam.transform.eulerAngles.y;
+                    pitch = cam.transform.eulerAngles.x; if (pitch > 180f) pitch -= 360f;
+                    savedPos = cam.transform.position;
+                    savedYaw = yaw;
+                    savedPitch = pitch;
+                    hasSavedPose = true;
+                }
                 if (rig != null)
                 {
                     rig.inputDisabled = true;
@@ -154,6 +172,13 @@ namespace SpatialTheater
             }
             else
             {
+                // v42.25: remember the pose for the next activation in this run
+                savedPos = cam.transform.position;
+                savedYaw = yaw;
+                savedPitch = pitch;
+                hasSavedPose = true;
+                Debug.Log(string.Format("[ST][God] pose saved pos=({0:F2},{1:F2},{2:F2}) yaw={3:F1} pitch={4:F1}",
+                    savedPos.x, savedPos.y, savedPos.z, savedYaw, savedPitch));
                 groundDrag = false; markerHover = false;
                 if (placement != null)
                 {
