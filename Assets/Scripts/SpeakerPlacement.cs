@@ -12,12 +12,13 @@ namespace SpatialTheater
         {
             get { return OceanScene.Instance != null && OceanScene.Instance.isOcean; }
         }
-        public static float XMin { get { return Ocean ? -26f : -RoomBuilder.Width * 0.5f + 0.3f; } }
-        public static float XMax { get { return Ocean ? 26f : RoomBuilder.Width * 0.5f - 0.3f; } }
-        public static float YMin { get { return Ocean ? -0.55f : 0.25f; } }
-        public static float YMax { get { return Ocean ? 8f : RoomBuilder.Height - 0.2f; } }
-        public static float ZMin { get { return Ocean ? -8f : RoomBuilder.BackZ + 0.5f; } }
-        public static float ZMax { get { return Ocean ? 14f : RoomBuilder.FrontZ - 0.2f; } }
+        // v42.23: seaside platform has NO practical limits (all islands reachable); indoor keeps the room box
+        public static float XMin { get { return Ocean ? -1e4f : -RoomBuilder.Width * 0.5f + 0.3f; } }
+        public static float XMax { get { return Ocean ? 1e4f : RoomBuilder.Width * 0.5f - 0.3f; } }
+        public static float YMin { get { return Ocean ? -1e3f : 0.25f; } }
+        public static float YMax { get { return Ocean ? 1e3f : RoomBuilder.Height - 0.2f; } }
+        public static float ZMin { get { return Ocean ? -1e4f : RoomBuilder.BackZ + 0.5f; } }
+        public static float ZMax { get { return Ocean ? 1e4f : RoomBuilder.FrontZ - 0.2f; } }
 
         public static Vector3 ClampWorld(Vector3 p)
         {
