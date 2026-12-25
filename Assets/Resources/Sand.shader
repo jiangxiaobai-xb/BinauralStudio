@@ -3,7 +3,7 @@ Shader "SpatialTheater/Sand"
     Properties
     {
         _ColorDry ("Dry Sand", Color) = (0.92, 0.82, 0.63, 1)
-        _ColorWet ("Wet Sand", Color) = (0.42, 0.33, 0.22, 1)
+        _ColorWet ("Wet Sand", Color) = (0.64, 0.54, 0.38, 1)
         _GrassA ("Grass A", Color) = (0.40, 0.69, 0.29, 1)
         _GrassB ("Grass B", Color) = (0.62, 0.83, 0.40, 1)
         _WaterLevel ("Water Level", Float) = -0.5
@@ -110,7 +110,7 @@ Shader "SpatialTheater/Sand"
                 float2 sw = tex2D(_ST_Swash, suv).rg;
                 float inSw = saturate(min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y)) * 300.0);
                 sw *= inSw;
-                float wet = max(smoothstep(0.85, 0.06, hRun), sw.g * 1.15);
+                float wet = max(smoothstep(0.85, 0.06, hRun), smoothstep(0.05, 0.85, sw.g));
                 float3 sand = lerp(_ColorDry.rgb * shade, _ColorWet.rgb * (0.8 + 0.25 * grain), wet);
 
                 // Sky-style soft green meadow inland (shore curve matches OceanScene.BeachShoreZ)

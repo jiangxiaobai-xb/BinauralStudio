@@ -10,7 +10,7 @@ Shader "SpatialTheater/Swash"
         _Box ("Box (x0,z0,sizeX,sizeZ)", Vector) = (-32, -8, 64, 16)
         _WaterLevel ("Water Level", Float) = -0.5
         _FoamLinger ("Foam Linger (s)", Float) = 3.0
-        _WetLinger ("Wet Linger (s)", Float) = 9.0
+        _WetLinger ("Wet Linger (s)", Float) = 5.0
         _Dt ("Delta Time", Float) = 0.016
     }
     SubShader
