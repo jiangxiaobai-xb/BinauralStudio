@@ -20,9 +20,9 @@ namespace SpatialTheater
         public PlacementController placement;
         public DesktopRig rig;
 
-        const int MaxPaths = 160;
+        const int MaxPaths = 420;
         const int MaxDots = 48;
-        const int MaxRings = 140;
+        const int MaxRings = 420;
         const int MaxArrows = 320;
 
         Material lineMat;
@@ -48,6 +48,7 @@ namespace SpatialTheater
 
         // path polyline (world space)
         readonly List<Vector3> tmpPath = new List<Vector3>(4);
+        readonly List<Vector3> tmpPulse = new List<Vector3>(8);
 
         float time;
 
@@ -351,6 +352,40 @@ namespace SpatialTheater
             float total = 0f;
             for (int i = 1; i < pts.Count; i++) total += Vector3.Distance(pts[i - 1], pts[i]);
             if (total < 0.05f) return;
+
+            // v42.44: propagation animation — a bright pulse (head + fading tail) travels along the path
+            // from the speaker to the listener, repeating. The full path stays visible as a faint ghost line,
+            // so you see both the route and the sound "flying" along it.
+            {
+                float spd = secondOrder ? 3.0f : 3.6f;
+                float phase = pts[0].x * 0.31f + pts[0].z * 0.17f + faceIdx * 0.11f;
+                float period = total + 0.8f;
+                float sHead = Mathf.Repeat(time * spd + phase, period);
+                if (sHead <= total)
+                {
+                    float trail = Mathf.Min(total * 0.7f, secondOrder ? 1.1f : 1.7f);
+                    float sTail = Mathf.Max(0f, sHead - trail);
+                    var pl = GetLine();
+                    if (pl != null)
+                    {
+                        Vector3 p0, d0, p1, d1;
+                        SamplePath(pts, sTail, out p0, out d0);
+                        SamplePath(pts, sHead, out p1, out d1);
+                        tmpPulse.Clear();
+                        tmpPulse.Add(p0);
+                        float acc = 0f;
+                        for (int i = 1; i < pts.Count - 1; i++)
+                        {
+                            acc += Vector3.Distance(pts[i - 1], pts[i]);
+                            if (acc > sTail + 0.02f && acc < sHead - 0.02f) tmpPulse.Add(pts[i]);
+                        }
+                        tmpPulse.Add(p1);
+                        Color cT = c; cT.a = 0.04f;
+                        Color cH = c; cH.a = Mathf.Clamp01(alpha * 1.7f + 0.2f);
+                        SetLine(pl, tmpPulse, cT, cH, secondOrder ? 0.026f : 0.042f);
+                    }
+                }
+            }
 
             // reflection point markers
             for (int i = 1; i < pts.Count - 1; i++)
