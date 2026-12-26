@@ -411,6 +411,13 @@ namespace SpatialTheater
         // v42.36 diagnostics (read from Update, written in audio callback; no logging in callback)
         static long dgCb, dgHit, dgShort, dgTicks;
         static long dgLagFrames, dgLagMin = long.MaxValue, dgLagMax = long.MinValue;
+        // v42.41: adaptive read-margin. Unity preloads streamed clips in bursts; in stereo / A-B mode
+        // the burst can exceed the fixed Startup margin -> ring underrun -> stutter. On every short read
+        // we push the read pointer back (increase liveShift) by the deficit + 50 ms pad, so the
+        // margin self-tunes to the actual burst size instead of stuttering forever.
+        static long dgBoostFrames;
+        const long ShiftPadFrames = SampleRate * 50 / 1000;
+        const long ShiftMaxFrames = SampleRate * 3;
         static void RenderBlock(int session, long played, int n)
         {
             if (blockCache.session == session && blockCache.played == played && blockCache.n == n)
@@ -442,6 +449,16 @@ namespace SpatialTheater
                 got = STAI_ReadAudioCh(target, rawScratch, n, stride);
             }
             catch { got = 0; }
+            if (got < n)
+            {
+                long cur = Interlocked.Read(ref liveShift);
+                if (cur < ShiftMaxFrames)
+                {
+                    long add = (n - got) + ShiftPadFrames;
+                    Interlocked.Add(ref liveShift, add);
+                    Interlocked.Add(ref dgBoostFrames, add);
+                }
+            }
             float g = Mathf.Pow(10f, SettingsStore.Current.lineInputDb / 20f);
             float peak = 0f;
             if (liveMulti)
@@ -538,7 +555,7 @@ namespace SpatialTheater
         void Update()
         {
             var ls = liveStates;
-            if (ls.Count > 0)
+            if (ls.Count > 0 && diagT + Time.unscaledDeltaTime >= 2f)
             {
                 long pmin = long.MaxValue, pmax = long.MinValue, cmin = long.MaxValue, cmax = long.MinValue;
                 int n0 = 0; int nDiff = 0; bool firstN = true; int sess = ls[0].session;
@@ -565,6 +582,7 @@ namespace SpatialTheater
                 long cb = System.Threading.Interlocked.Exchange(ref dgCb, 0);
                 long hit = System.Threading.Interlocked.Exchange(ref dgHit, 0);
                 long sh = System.Threading.Interlocked.Exchange(ref dgShort, 0);
+                long bs = System.Threading.Interlocked.Exchange(ref dgBoostFrames, 0);
                 long tk = System.Threading.Interlocked.Exchange(ref dgTicks, 0);
                 long lags = System.Threading.Interlocked.Exchange(ref dgLagFrames, 0);
                 long lmin = dgLagMin, lmax = dgLagMax; dgLagMin = long.MaxValue; dgLagMax = long.MinValue;
@@ -572,10 +590,11 @@ namespace SpatialTheater
                 if (cb > 0)
                 {
                     Debug.Log(string.Format(
-                        "[ST][Line] stat cb={0} hit={1} miss={2} short={3}f avgMs={4:F2} lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms pos={8}",
+                        "[ST][Line] stat cb={0} hit={1} miss={2} short={3}f avgMs={4:F2} lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms shift={8:F0}ms boost={9:F0}ms pos={10}",
                         cb, hit, cb - hit, sh,
                         (tk * freq) / Math.Max(1, (cb - hit)),
                         lags / 48.0 / Math.Max(1, cb - hit), lmin / 48.0, lmax / 48.0,
+                        Interlocked.Read(ref liveShift) * 1000.0 / SampleRate, bs * 1000.0 / SampleRate,
                         STAI_AudioPos()));
                 }
             }
