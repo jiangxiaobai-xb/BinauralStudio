@@ -2272,7 +2272,9 @@ namespace SpatialTheater
                 var r = rows[i];
                 float db = playing ? engine.ChannelLevelDb(i) : -60f;
                 // v42.39: compressed meter scale (sqrt of -60..0 dB -> 0..1), so quiet-but-audible channels stay visible
+                // v42.40: any channel with signal (db > -59.5) shows at least a 1.5% sliver so "audible" never looks like "silent"
                 float t = Mathf.Sqrt(Mathf.Clamp01((db + 60f) / 60f));
+                if (playing && db > -59.5f && t < 0.015f) t = 0.015f;
                 if (r.meterFill != null)
                 {
                     SetBarT(r.meterFill, t);
