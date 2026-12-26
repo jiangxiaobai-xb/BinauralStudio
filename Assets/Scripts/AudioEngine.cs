@@ -410,7 +410,16 @@ namespace SpatialTheater
                     continue;
                 }
 
-                AudioClip clip = v.pcm.CreateClip();
+                AudioClip clip;
+                if (liveLoop && LineInput.DspLive)
+                {
+                    // v42.45: live line-in via OnAudioFilterRead (LiveDspSource), clip is just a silent loop
+                    clip = AudioClip.Create("st_line_dsp_" + i, StreamingPcm.SampleRate / 2, 1, StreamingPcm.SampleRate, false);
+                }
+                else
+                {
+                    clip = v.pcm.CreateClip();
+                }
                 var src = go.AddComponent<AudioSource>();
                 src.clip = clip;
                 src.playOnAwake = false;
@@ -461,6 +470,13 @@ namespace SpatialTheater
 
                 v.go = go;
                 v.src = src;
+
+                if (liveLoop && LineInput.DspLive)
+                {
+                    // must be added BEFORE ChannelProcessor so it runs first in the filter chain
+                    var ds = go.AddComponent<LiveDspSource>();
+                    ds.channel = LineInput.SpecForPath(pcmPaths != null && i < pcmPaths.Length ? pcmPaths[i] : null);
+                }
 
                 var proc = go.AddComponent<ChannelProcessor>();
                 proc.engine = this;
