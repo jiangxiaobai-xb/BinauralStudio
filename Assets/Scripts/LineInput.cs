@@ -52,11 +52,19 @@ namespace SpatialTheater
         static float[] dspPcm = new float[0];
         static long dspCb, dspHit, dspShort, dspTicks, dspLagFrames;
         static long dspLagMin = long.MaxValue, dspLagMax = long.MinValue;
+        // v42.46: continuous read pointer with a gentle PLL. Re-deriving target = pos - margin every
+        // block snapped to the capture chunk boundaries (pos advances in bursts) -> repeated/skipped
+        // samples each block -> crackle/buzz. Now the pointer advances exactly n samples per block and
+        // only slowly tracks (pos - margin) with sub-sample linear interpolation.
+        static double dspReadPos;
+        static bool dspReadInit;
+        static int dspBlockSize;
         public static long DspMarginMs { get { return Interlocked.Read(ref dspMarginFrames) * 1000 / SampleRate; } }
         public static void ResetDspSession()
         {
             Interlocked.Exchange(ref dspMarginFrames, SampleRate * 60 / 1000);
             dspBlockKey = long.MinValue; dspBlockN = -1; dspBlockStride = -1;
+            dspReadInit = false; dspReadPos = 0;
             Interlocked.Exchange(ref dspCb, 0); Interlocked.Exchange(ref dspHit, 0);
             Interlocked.Exchange(ref dspShort, 0); Interlocked.Exchange(ref dspTicks, 0);
             Interlocked.Exchange(ref dspLagFrames, 0);
@@ -67,14 +75,43 @@ namespace SpatialTheater
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int stride = liveMulti ? Mathf.Clamp(liveCapCh, 1, 16) : 2;
             if (dspPcm.Length < n * stride) dspPcm = new float[n * stride];
-            if (rawScratch.Length < n * stride) rawScratch = new float[n * stride];
-            long pos = 0; int got = 0; long target = 0;
+            if (rawScratch.Length < (n + 1) * stride) rawScratch = new float[(n + 1) * stride];
+            long pos = 0; int got = 0; long margin = Interlocked.Read(ref dspMarginFrames);
+            double fpos = 0; long start = 0;
+            double corr = 0;
             try
             {
                 pos = STAI_AudioPos();
-                target = pos - Interlocked.Read(ref dspMarginFrames);
-                if (target < 0) target = 0;
-                got = STAI_ReadAudioCh(target, rawScratch, n, stride);
+                if (!dspReadInit)
+                {
+                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
+                    dspReadInit = true;
+                }
+                // target: read pointer should sit (margin + n) frames behind the capture head at block start
+                double err = (double)(pos - dspReadPos) - (margin + n);
+                if (err < 0)
+                {
+                    // too close to the capture head: jump back (small repeat) and grow the margin
+                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
+                    Interlocked.Add(ref dspShort, n);
+                    Interlocked.Add(ref dspMarginFrames, n + SampleRate * 20 / 1000);
+                    margin = Interlocked.Read(ref dspMarginFrames);
+                    err = 0;
+                }
+                else if (err > n * 4)
+                {
+                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n)); // big mismatch: resync
+                    err = 0;
+                }
+                else
+                {
+                    corr = err * 0.02;
+                    if (corr > 1.5) corr = 1.5; else if (corr < -1.5) corr = -1.5;
+                }
+                fpos = dspReadPos;
+                start = (long)System.Math.Floor(fpos);
+                if (start < 0) { start = 0; fpos = 0; }
+                got = STAI_ReadAudioCh(start, rawScratch, n + 1, stride);
             }
             catch { got = 0; }
             if (got < n)
@@ -84,16 +121,32 @@ namespace SpatialTheater
                 if (cur < SampleRate * 2)
                     Interlocked.Add(ref dspMarginFrames, (n - got) + SampleRate * 20 / 1000);
             }
+            // advance pointer: n samples + tiny PLL correction (keeps clocks locked, no per-block jumps)
+            dspReadPos = fpos + n + corr;
+            if (dspReadPos < 0) dspReadPos = 0;
             float g = Mathf.Pow(10f, SettingsStore.Current.lineInputDb / 20f);
+            float frac = (float)(fpos - start);
+            bool interp = frac > 0.0001f && got >= n + 1;
             for (int i = 0; i < n; i++)
             {
                 for (int c = 0; c < stride; c++)
                 {
-                    float v = i < got ? SoftLimit(rawScratch[i * stride + c] * g) : 0f;
+                    float v;
+                    if (i < got)
+                    {
+                        float a = rawScratch[i * stride + c];
+                        if (interp)
+                        {
+                            float b = rawScratch[(i + 1) * stride + c];
+                            a = a + (b - a) * frac;
+                        }
+                        v = SoftLimit(a * g);
+                    }
+                    else v = 0f;
                     dspPcm[i * stride + c] = v;
                 }
             }
-            long lag = pos - target;
+            long lag = (long)(pos - dspReadPos + n);
             long lmin = dspLagMin, lmax = dspLagMax;
             if (lag < lmin) lmin = lag;
             if (lag > lmax) lmax = lag;
@@ -101,7 +154,7 @@ namespace SpatialTheater
             Interlocked.Add(ref dspLagFrames, lag);
             Interlocked.Increment(ref dspCb);
             Interlocked.Add(ref dspTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
-            dspBlockN = n; dspBlockStride = stride;
+            dspBlockN = n; dspBlockStride = stride; dspBlockSize = n;
         }
         /// <summary>Called from LiveDspSource.OnAudioFilterRead (audio thread, once per voice per block).</summary>
         internal static void FillDspBlock(float[] data, int chOut, int spec)
@@ -716,9 +769,9 @@ namespace SpatialTheater
                     long dlmin = dspLagMin, dlmax = dspLagMax; dspLagMin = long.MaxValue; dspLagMax = long.MinValue;
                     if (dcb > 0)
                         Debug.Log(string.Format(
-                            "[ST][Line] stat dsp blocks={0} hit={1} short={2}f avgMs={3:F2} margin={4}ms lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms pos={8}",
+                            "[ST][Line] stat dsp blocks={0} n={9} hit={1} short={2}f avgMs={3:F2} margin={4}ms lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms pos={8}",
                             dcb, dht, dsh, (dtk * freq) / Math.Max(1, dcb), DspMarginMs,
-                            dlg / 48.0 / Math.Max(1, dcb), dlmin / 48.0, dlmax / 48.0, STAI_AudioPos()));
+                            dlg / 48.0 / Math.Max(1, dcb), dlmin / 48.0, dlmax / 48.0, STAI_AudioPos(), dspBlockSize));
                 }
             }
             bool running = true;
