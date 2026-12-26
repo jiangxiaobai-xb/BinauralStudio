@@ -48,8 +48,10 @@ namespace SpatialTheater
             get { return Array.IndexOf(Environment.GetCommandLineArgs(), "-stlinelegacy") < 0; }
         }
         const int LiveClipFrames = SampleRate / 2;             // must equal the clip length in AudioEngine.BuildVoices
-        const int LiveLeadFrames = SampleRate * 200 / 1000;    // write cursor stays this far ahead of the playhead
-        static int liveLatFrames = SampleRate * 280 / 1000;    // capture-to-playback latency target
+        const int LiveLeadFrames = SampleRate * 80 / 1000;     // v42.49: write cursor stays this far ahead of the playhead
+        const int LiveLatMinFrames = SampleRate * 140 / 1000;  // v42.49: minimum capture-to-playback latency target
+        static int liveLatFrames = LiveLatMinFrames;          // capture-to-playback latency target (grows on glitches, decays back)
+        static float lfLastGlitchT = -100f;
         static bool lfInit;
         static int lfPos;
         static long lfStream;
@@ -61,7 +63,8 @@ namespace SpatialTheater
         public static void ResetDspSession()
         {
             lfInit = false; lfPos = 0; lfStream = 0;
-            liveLatFrames = SampleRate * 280 / 1000;
+            liveLatFrames = LiveLatMinFrames;
+            lfLastGlitchT = -100f;
             lfFills = lfGlitches = lfShort = 0;
             lfAheadMin = long.MaxValue; lfAheadMax = long.MinValue;
         }
@@ -112,10 +115,18 @@ namespace SpatialTheater
             {
                 // starved (hitch) or started late: realign slightly ahead and grow the latency a bit
                 lfGlitches++;
+                lfLastGlitchT = Time.unscaledTime;
                 lfPos = WrapClip(p + LiveLeadFrames);
                 lfStream = H + LiveLeadFrames - liveLatFrames;
-                if (liveLatFrames < SampleRate) liveLatFrames += LiveLeadFrames / 2;
+                if (liveLatFrames < SampleRate * 700 / 1000) liveLatFrames += SampleRate * 60 / 1000;
                 ahead = LiveLeadFrames;
+            }
+            // v42.49: latency decay — no glitch for a while -> shave 5 ms back off
+            if (liveLatFrames > LiveLatMinFrames && Time.unscaledTime - lfLastGlitchT > 10f)
+            {
+                liveLatFrames -= SampleRate * 5 / 1000;
+                if (liveLatFrames < LiveLatMinFrames) liveLatFrames = LiveLatMinFrames;
+                lfLastGlitchT = Time.unscaledTime;
             }
             long aMin = lfAheadMin, aMax = lfAheadMax;
             if (ahead < aMin) aMin = ahead;
