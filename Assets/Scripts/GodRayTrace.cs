@@ -278,8 +278,10 @@ namespace SpatialTheater
                 bool isHi = vi == hi;
                 // v42.28: "sounding" now means the channel actually carries signal (post-fader RMS > -66 dB),
                 // not just "the stream is running" — with 7.1.4 tracks every channel stream plays all the time
+                // v42.42: threshold was 0.01 (-40 dBFS) which silently hid quiet-but-audible channels (e.g. -47 dB
+                // in 16-ch mixes); comment said -66 dB, now it really is (-66 dBFS = 0.0005).
                 bool playing = engine.state == AudioEngine.State.Playing && v.src != null && v.src.isPlaying && !v.muted
-                               && engine.ChannelRms(vi) > 0.01f;
+                               && engine.ChannelRms(vi) > 0.0005f;
                 if (!isHi && !always && !playing) continue;
                 if (!isHi && otherBudget <= 0) continue;
                 if (!isHi) otherBudget--;
