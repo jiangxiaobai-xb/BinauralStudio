@@ -535,6 +535,7 @@ namespace SpatialTheater
                 {
                     bool stale = done.mode != Mathf.Clamp(sd.godFieldMode, 0, 3)
                         || done.res != Mathf.Clamp(sd.godFieldRes, 24, 72)
+                        || Mathf.Abs(done.rangeDb - Mathf.Clamp(sd.godFieldRange, 6f, 90f)) > 0.01f
                         || Mathf.Abs(done.h - Mathf.Clamp(sd.godFieldHeight, 0f, RoomBuilder.Height - 0.05f)) > 0.01f;
                     if (!stale) ApplyJob(done);
                     else dirty = true;
