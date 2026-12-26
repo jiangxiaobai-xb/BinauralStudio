@@ -139,6 +139,8 @@ namespace SpatialTheater
         public State state = State.Idle;
         public float playhead = 0f;      // valid when Idle/Ready/Paused
         public bool finished = false;
+        // v42.38: live line-input playback loops forever (never reaches 5-min 'Playback finished')
+        public bool liveLoop = false;
 
         public static readonly Vector3 ListenerReference = new Vector3(0f, 1.6f, 0f);
 
@@ -172,8 +174,9 @@ namespace SpatialTheater
                 if (state == State.Playing)
                 {
                     double now = AudioSettings.dspTime;
-                    if (now < scheduledDsp) return Mathf.Clamp(playStartTime, 0f, duration);
-                    return Mathf.Clamp(playStartTime + (float)(now - scheduledDsp), 0f, duration);
+                    float t = now < scheduledDsp ? playStartTime : playStartTime + (float)(now - scheduledDsp);
+                    if (liveLoop) return Mathf.Max(0f, t);
+                    return Mathf.Clamp(t, 0f, duration);
                 }
                 return playhead;
             }
@@ -312,6 +315,7 @@ namespace SpatialTheater
             store = pcmStore;
             totalSamples = samples;
             duration = samples / (float)Decoder.SampleRate;
+            liveLoop = pcmPaths != null && pcmPaths.Length > 0 && !string.IsNullOrEmpty(pcmPaths[0]) && pcmPaths[0].StartsWith("live:");
 
             int n = channels.Length;
             // v39: restore per-speaker placement overrides saved by placement mode
@@ -410,7 +414,7 @@ namespace SpatialTheater
                 var src = go.AddComponent<AudioSource>();
                 src.clip = clip;
                 src.playOnAwake = false;
-                src.loop = false;
+                src.loop = liveLoop;
                 src.dopplerLevel = 0f;
                 src.rolloffMode = AudioRolloffMode.Linear;
                 src.minDistance = 0.5f;
@@ -1100,6 +1104,7 @@ namespace SpatialTheater
             StopSources();
             playhead = 0f;
             finished = false;
+            liveLoop = false;
             if (HasAny) state = State.Ready;
             Debug.Log("[ST][Audio] Stopped");
         }
@@ -1237,7 +1242,7 @@ namespace SpatialTheater
                     return;
                 }
             }
-            if (AudioSettings.dspTime >= scheduledDsp && t >= duration - 0.0005f)
+            if (!liveLoop && AudioSettings.dspTime >= scheduledDsp && t >= duration - 0.0005f)
             {
                 StopSources();
                 state = State.Ready;
