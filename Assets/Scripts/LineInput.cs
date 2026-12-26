@@ -87,15 +87,17 @@ namespace SpatialTheater
                     dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
                     dspReadInit = true;
                 }
-                // target: read pointer should sit (margin + n) frames behind the capture head at block start
-                double err = (double)(pos - dspReadPos) - (margin + n);
-                if (err < 0)
+                // avail = captured frames ahead of the read pointer; target lag = margin + n
+                double avail = (double)pos - dspReadPos;
+                double err = avail - (margin + n);
+                if (avail < n + 240)
                 {
-                    // too close to the capture head: jump back (small repeat) and grow the margin
-                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
+                    // genuine underrun risk (pointer almost caught up with the capture head):
+                    // grow the margin *then* jump back, so the next blocks have room again.
                     Interlocked.Add(ref dspShort, n);
                     Interlocked.Add(ref dspMarginFrames, n + SampleRate * 20 / 1000);
                     margin = Interlocked.Read(ref dspMarginFrames);
+                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
                     err = 0;
                 }
                 else if (err > n * 4)
@@ -105,8 +107,10 @@ namespace SpatialTheater
                 }
                 else
                 {
-                    corr = err * 0.02;
-                    if (corr > 1.5) corr = 1.5; else if (corr < -1.5) corr = -1.5;
+                    // gentle PLL. pos is chunk-quantised (WASAPI packets) so err oscillates; a slow
+                    // correction (<= 0.5 sample per block) just keeps the two clocks locked.
+                    corr = err * 0.004;
+                    if (corr > 0.5) corr = 0.5; else if (corr < -0.5) corr = -0.5;
                 }
                 fpos = dspReadPos;
                 start = (long)System.Math.Floor(fpos);
