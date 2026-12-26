@@ -413,7 +413,7 @@ namespace SpatialTheater
                 AudioClip clip;
                 if (liveLoop && LineInput.DspLive)
                 {
-                    // v42.45: live line-in via OnAudioFilterRead (LiveDspSource), clip is just a silent loop
+                    // v42.48: live line-in fed as clip data (0.5 s looping clip topped up from LineInput.Update)
                     clip = AudioClip.Create("st_line_dsp_" + i, StreamingPcm.SampleRate / 2, 1, StreamingPcm.SampleRate, false);
                 }
                 else
@@ -471,12 +471,8 @@ namespace SpatialTheater
                 v.go = go;
                 v.src = src;
 
-                if (liveLoop && LineInput.DspLive)
-                {
-                    // must be added BEFORE ChannelProcessor so it runs first in the filter chain
-                    var ds = go.AddComponent<LiveDspSource>();
-                    ds.channel = LineInput.SpecForPath(pcmPaths != null && i < pcmPaths.Length ? pcmPaths[i] : null);
-                }
+                // v42.48: live line-in is fed as clip data from LineInput.UpdateLiveClips()
+                // (OnAudioFilterRead runs AFTER the Steam Audio spatializer and would flatten HRTF)
 
                 var proc = go.AddComponent<ChannelProcessor>();
                 proc.engine = this;

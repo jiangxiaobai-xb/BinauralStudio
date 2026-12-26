@@ -36,156 +36,143 @@ namespace SpatialTheater
         public static int CapturedChannels { get { return liveCapCh; } }
         public static bool MultiMode { get { return liveMulti; } }
         public static float Peak { get { return livePeak; } }
-        // ---- v42.45: DSP-clock live source (OnAudioFilterRead) ----------------------------------
-        // Replaces the Unity streamed-clip path (PCMReaderCallback) which preloads bursts up to
-        // ~1 s per voice, forcing a 700 ms+ safety margin. A per-voice OnAudioFilterRead filter
-        // pulls the ring buffer at the *current* audio block time instead; all voices of one block
-        // share one rendered block (keyed by dspTime) so channels stay sample-aligned.
+        // ---- v42.48: live input by filling a short looping clip from the main thread ------------
+        // v42.45-47 generated the signal in OnAudioFilterRead, but Unity runs source filters AFTER
+        // the spatializer -> the HRTF/room output was overwritten by the raw mono signal (sounded
+        // like A/B "raw downmix"). Now the live signal enters as *clip data* (so Steam Audio + all
+        // filters work exactly as for files): a 0.5 s looping silence clip per voice is continuously
+        // topped up ~200 ms ahead of the playhead from the staudioin ring. Audio-to-playhead offset
+        // gives a total latency of ~280 ms (vs 750 ms with the old streamed-clip path).
         public static bool DspLive
         {
             get { return Array.IndexOf(Environment.GetCommandLineArgs(), "-stlinelegacy") < 0; }
         }
-        static long dspMarginFrames = SampleRate * 60 / 1000; // read lag behind capture head
-        static long dspBlockKey = long.MinValue;
-        static int dspBlockN = -1;
-        static int dspBlockStride = -1;
-        static float[] dspPcm = new float[0];
-        static long dspCb, dspHit, dspShort, dspTicks, dspLagFrames;
-        static long dspLagMin = long.MaxValue, dspLagMax = long.MinValue;
-        // v42.46: continuous read pointer with a gentle PLL. Re-deriving target = pos - margin every
-        // block snapped to the capture chunk boundaries (pos advances in bursts) -> repeated/skipped
-        // samples each block -> crackle/buzz. Now the pointer advances exactly n samples per block and
-        // only slowly tracks (pos - margin) with sub-sample linear interpolation.
-        static double dspReadPos;
-        static bool dspReadInit;
-        static int dspBlockSize;
-        public static long DspMarginMs { get { return Interlocked.Read(ref dspMarginFrames) * 1000 / SampleRate; } }
+        const int LiveClipFrames = SampleRate / 2;             // must equal the clip length in AudioEngine.BuildVoices
+        const int LiveLeadFrames = SampleRate * 200 / 1000;    // write cursor stays this far ahead of the playhead
+        static int liveLatFrames = SampleRate * 280 / 1000;    // capture-to-playback latency target
+        static bool lfInit;
+        static int lfPos;
+        static long lfStream;
+        static int[] liveSpecs = new int[0];
+        static float[] lfScratch = new float[0];
+        static float[][] lfBufA = new float[0][], lfBufB = new float[0][];
+        static long lfFills, lfGlitches, lfAheadMin = long.MaxValue, lfAheadMax = long.MinValue, lfShort;
+        public static long DspMarginMs { get { return liveLatFrames * 1000 / SampleRate; } }
         public static void ResetDspSession()
         {
-            Interlocked.Exchange(ref dspMarginFrames, SampleRate * 60 / 1000);
-            dspBlockKey = long.MinValue; dspBlockN = -1; dspBlockStride = -1;
-            dspReadInit = false; dspReadPos = 0;
-            Interlocked.Exchange(ref dspCb, 0); Interlocked.Exchange(ref dspHit, 0);
-            Interlocked.Exchange(ref dspShort, 0); Interlocked.Exchange(ref dspTicks, 0);
-            Interlocked.Exchange(ref dspLagFrames, 0);
-            dspLagMin = long.MaxValue; dspLagMax = long.MinValue;
+            lfInit = false; lfPos = 0; lfStream = 0;
+            liveLatFrames = SampleRate * 280 / 1000;
+            lfFills = lfGlitches = lfShort = 0;
+            lfAheadMin = long.MaxValue; lfAheadMax = long.MinValue;
         }
-        static void RenderDspBlock(int n)
+        static int WrapClip(int p)
         {
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            p %= LiveClipFrames;
+            if (p < 0) p += LiveClipFrames;
+            return p;
+        }
+        /// <summary>Called every frame (main thread): top up the live voices' looping clips.</summary>
+        void UpdateLiveClips()
+        {
+            var eng = engine;
+            if (eng == null || !capturing) return;
+            var vs = eng.voices;
+            if (vs.Count == 0) return;
             int stride = liveMulti ? Mathf.Clamp(liveCapCh, 1, 16) : 2;
-            if (dspPcm.Length < n * stride) dspPcm = new float[n * stride];
-            if (rawScratch.Length < (n + 1) * stride) rawScratch = new float[(n + 1) * stride];
-            long pos = 0; int got = 0; long margin = Interlocked.Read(ref dspMarginFrames);
-            double fpos = 0; long start = 0;
-            double corr = 0;
-            try
+
+            // locate the live voices (silent looping clips of exactly LiveClipFrames)
+            int nv = 0;
+            for (int i = 0; i < vs.Count; i++)
             {
-                pos = STAI_AudioPos();
-                if (!dspReadInit)
-                {
-                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
-                    dspReadInit = true;
-                }
-                // avail = captured frames ahead of the read pointer; target lag = margin + n
-                double avail = (double)pos - dspReadPos;
-                double err = avail - (margin + n);
-                if (avail < n + 240)
-                {
-                    // genuine underrun risk (pointer almost caught up with the capture head):
-                    // grow the margin *then* jump back, so the next blocks have room again.
-                    Interlocked.Add(ref dspShort, n);
-                    Interlocked.Add(ref dspMarginFrames, n + SampleRate * 20 / 1000);
-                    margin = Interlocked.Read(ref dspMarginFrames);
-                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n));
-                    err = 0;
-                }
-                else if (err > n * 4)
-                {
-                    dspReadPos = Math.Max(0.0, (double)(pos - margin - n)); // big mismatch: resync
-                    err = 0;
-                }
-                else
-                {
-                    // gentle PLL. pos is chunk-quantised (WASAPI packets) so err oscillates; a slow
-                    // correction (<= 0.5 sample per block) just keeps the two clocks locked.
-                    corr = err * 0.004;
-                    if (corr > 0.5) corr = 0.5; else if (corr < -0.5) corr = -0.5;
-                }
-                fpos = dspReadPos;
-                start = (long)System.Math.Floor(fpos);
-                if (start < 0) { start = 0; fpos = 0; }
-                got = STAI_ReadAudioCh(start, rawScratch, n + 1, stride);
+                var sv = vs[i].src;
+                if (sv != null && sv.clip != null && sv.clip.samples == LiveClipFrames) nv++;
             }
-            catch { got = 0; }
-            if (got < n)
+            if (nv == 0) return;
+            AudioSource s0 = null;
+            for (int i = 0; i < vs.Count; i++)
             {
-                Interlocked.Add(ref dspShort, n - got);
-                long cur = Interlocked.Read(ref dspMarginFrames);
-                if (cur < SampleRate * 2)
-                    Interlocked.Add(ref dspMarginFrames, (n - got) + SampleRate * 20 / 1000);
+                var sv = vs[i].src;
+                if (sv != null && sv.clip != null && sv.clip.samples == LiveClipFrames && sv.isPlaying) { s0 = sv; break; }
             }
-            // advance pointer: n samples + tiny PLL correction (keeps clocks locked, no per-block jumps)
-            dspReadPos = fpos + n + corr;
-            if (dspReadPos < 0) dspReadPos = 0;
+            if (s0 == null) return;
+            int p = s0.timeSamples;
+            if (p < 0) return;
+            long H;
+            try { H = STAI_AudioPos(); } catch { return; }
+
+            if (!lfInit)
+            {
+                lfInit = true;
+                lfPos = WrapClip(p + LiveLeadFrames);
+                lfStream = H + LiveLeadFrames - liveLatFrames;
+            }
+            int ahead = lfPos - p;
+            if (ahead < 0) ahead += LiveClipFrames;
+            if (ahead < LiveLeadFrames / 2)
+            {
+                // starved (hitch) or started late: realign slightly ahead and grow the latency a bit
+                lfGlitches++;
+                lfPos = WrapClip(p + LiveLeadFrames);
+                lfStream = H + LiveLeadFrames - liveLatFrames;
+                if (liveLatFrames < SampleRate) liveLatFrames += LiveLeadFrames / 2;
+                ahead = LiveLeadFrames;
+            }
+            long aMin = lfAheadMin, aMax = lfAheadMax;
+            if (ahead < aMin) aMin = ahead;
+            if (ahead > aMax) aMax = ahead;
+            lfAheadMin = aMin; lfAheadMax = aMax;
+
+            int need = LiveLeadFrames - ahead;
+            if (need <= 0) return;
+            long avail = H - lfStream - SampleRate * 25 / 1000; // stay 25 ms behind the capture head
+            if (avail <= 0) return;
+            int chunk = (int)Math.Min(need, Math.Min(avail, 4096));
+            if (chunk <= 0) return;
+
+            if (lfScratch.Length < chunk * stride) lfScratch = new float[chunk * stride];
+            int got = 0;
+            try { got = STAI_ReadAudioCh(lfStream, lfScratch, chunk, stride); } catch { got = 0; }
+            if (got < chunk) lfShort += (chunk - got);
             float g = Mathf.Pow(10f, SettingsStore.Current.lineInputDb / 20f);
-            float frac = (float)(fpos - start);
-            bool interp = frac > 0.0001f && got >= n + 1;
-            for (int i = 0; i < n; i++)
+
+            int part1 = Math.Min(chunk, LiveClipFrames - lfPos);
+            int part2 = chunk - part1;
+            int vi = 0;
+            for (int i = 0; i < vs.Count; i++)
             {
-                for (int c = 0; c < stride; c++)
+                var v = vs[i];
+                var sv = v.src;
+                if (sv == null || sv.clip == null || sv.clip.samples != LiveClipFrames) continue;
+                int spec = vi < liveSpecs.Length ? liveSpecs[vi] : 0;
+                vi++;
+                if (lfBufA.Length <= vi - 1) { }
+                if (lfBufA.Length < vi)
                 {
-                    float v;
-                    if (i < got)
+                    var na = new float[vi][]; var nb = new float[vi][];
+                    for (int k = 0; k < vi; k++) { na[k] = lfBufA.Length > k ? lfBufA[k] : new float[4096]; nb[k] = lfBufB.Length > k ? lfBufB[k] : new float[4096]; }
+                    lfBufA = na; lfBufB = nb;
+                }
+                int slot = vi - 1;
+                if (lfBufA[slot].Length < part1) lfBufA[slot] = new float[part1];
+                if (part2 > 0 && lfBufB[slot].Length < part2) lfBufB[slot] = new float[part2];
+                float[] pa = lfBufA[slot], pb = lfBufB[slot];
+                for (int f = 0; f < chunk; f++)
+                {
+                    float val = 0f;
+                    if (f < got)
                     {
-                        float a = rawScratch[i * stride + c];
-                        if (interp)
-                        {
-                            float b = rawScratch[(i + 1) * stride + c];
-                            a = a + (b - a) * frac;
-                        }
-                        v = SoftLimit(a * g);
+                        if (spec < 0) val = 0.5f * (lfScratch[f * stride] + (stride > 1 ? lfScratch[f * stride + 1] : lfScratch[f * stride]));
+                        else if (spec < stride) val = lfScratch[f * stride + spec];
+                        val = SoftLimit(val * g);
                     }
-                    else v = 0f;
-                    dspPcm[i * stride + c] = v;
+                    if (f < part1) pa[f] = val; else pb[f - part1] = val;
                 }
+                sv.clip.SetData(pa, lfPos);
+                if (part2 > 0) sv.clip.SetData(pb, 0);
             }
-            long lag = (long)(pos - dspReadPos + n);
-            long lmin = dspLagMin, lmax = dspLagMax;
-            if (lag < lmin) lmin = lag;
-            if (lag > lmax) lmax = lag;
-            dspLagMin = lmin; dspLagMax = lmax;
-            Interlocked.Add(ref dspLagFrames, lag);
-            Interlocked.Increment(ref dspCb);
-            Interlocked.Add(ref dspTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
-            dspBlockN = n; dspBlockStride = stride; dspBlockSize = n;
-        }
-        /// <summary>Called from LiveDspSource.OnAudioFilterRead (audio thread, once per voice per block).</summary>
-        internal static void FillDspBlock(float[] data, int chOut, int spec)
-        {
-            int n = data.Length / Mathf.Max(1, chOut);
-            long key = 0;
-            try { key = (long)Math.Round(AudioSettings.dspTime * (double)SampleRate); } catch { key = 0; }
-            if (key == dspBlockKey && dspBlockN == n) Interlocked.Increment(ref dspHit);
-            else
-            {
-                dspBlockKey = key;
-                RenderDspBlock(n);
-            }
-            int stride = dspBlockStride;
-            float[] pcm = dspPcm;
-            for (int i = 0; i < n; i++)
-            {
-                float v = 0f;
-                if (pcm != null && stride > 0 && i * stride + (stride - 1) < pcm.Length)
-                {
-                    if (spec < 0)
-                        v = 0.5f * (pcm[i * stride] + (stride > 1 ? pcm[i * stride + 1] : pcm[i * stride]));
-                    else if (spec < stride) v = pcm[i * stride + spec];
-                }
-                int o = i * chOut;
-                for (int c = 0; c < chOut; c++) data[o + c] = v;
-            }
+            lfPos = WrapClip(lfPos + chunk);
+            lfStream += chunk;
+            lfFills++;
         }
         public static int SpecForPath(string path)
         {
@@ -487,6 +474,8 @@ namespace SpatialTheater
                         }
                     }
                 }
+                liveSpecs = new int[paths.Length];
+                for (int pi = 0; pi < paths.Length; pi++) liveSpecs[pi] = SpecForPath(paths[pi]);
                 engine.BuildVoices(chs.ToArray(), paths, LiveSamples, null);
                 if (OnBuilt != null) { try { OnBuilt(engine); } catch (Exception ex) { Debug.LogWarning("[ST][Line] OnBuilt: " + ex.Message); } }
                 engine.normGain = 1f;
@@ -500,7 +489,7 @@ namespace SpatialTheater
                 Debug.Log("[ST][Line] started dev=" + device + " voices=" + engine.voices.Count +
                           " fmt=" + dr + "Hz/" + dc + "ch native=" + (nm != 0 ? "yes" : "no(win convert)") +
                           " mode=" + (liveMulti ? ("multi/" + liveCapCh + "ch mask=0x" + capMask.ToString("X")) : "stereo") +
-                          (dspMode ? " dspclock=yes" : "") +
+                          (dspMode ? " clipfill=yes" : "") +
                           " latency~" + latMs + "ms+audioBuf");
             }
             catch (Exception e)
@@ -513,7 +502,7 @@ namespace SpatialTheater
         void StopNativeAndEngine()
         {
             capturing = false;
-            dspBlockKey = long.MinValue; // v42.45: invalidate DSP live block cache
+            lfInit = false; // v42.48: live clip-fill state
             liveSession++; // invalidate any in-flight PCM callbacks from the old clips
             liveStates.Clear();
             if (nativeOk)
@@ -741,6 +730,7 @@ namespace SpatialTheater
                         n0, ls.Count, cmin, cmax, (pmax - pmin) / 48.0, nDiff));
             }
             if (!capturing) return;
+            if (DspLive) UpdateLiveClips();
             diagT += Time.unscaledDeltaTime;
             if (diagT >= 2f)
             {
@@ -765,17 +755,14 @@ namespace SpatialTheater
                 }
                 if (DspLive)
                 {
-                    long dcb = Interlocked.Exchange(ref dspCb, 0);
-                    long dht = Interlocked.Exchange(ref dspHit, 0);
-                    long dsh = Interlocked.Exchange(ref dspShort, 0);
-                    long dtk = Interlocked.Exchange(ref dspTicks, 0);
-                    long dlg = Interlocked.Exchange(ref dspLagFrames, 0);
-                    long dlmin = dspLagMin, dlmax = dspLagMax; dspLagMin = long.MaxValue; dspLagMax = long.MinValue;
-                    if (dcb > 0)
+                    long f = lfFills, gl = lfGlitches, sh2 = lfShort;
+                    lfFills = lfGlitches = lfShort = 0;
+                    long amn = lfAheadMin, amx = lfAheadMax; lfAheadMin = long.MaxValue; lfAheadMax = long.MinValue;
+                    if (f > 0 || gl > 0)
                         Debug.Log(string.Format(
-                            "[ST][Line] stat dsp blocks={0} n={9} hit={1} short={2}f avgMs={3:F2} margin={4}ms lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms pos={8}",
-                            dcb, dht, dsh, (dtk * freq) / Math.Max(1, dcb), DspMarginMs,
-                            dlg / 48.0 / Math.Max(1, dcb), dlmin / 48.0, dlmax / 48.0, STAI_AudioPos(), dspBlockSize));
+                            "[ST][Line] stat fill chunks={0} glitch={1} short={2}f ahead min/max={3}/{4}ms lat={5}ms pos={6}",
+                            f, gl, sh2, (amn == long.MaxValue ? 0 : amn * 1000 / SampleRate), amx * 1000 / SampleRate,
+                            DspMarginMs, STAI_AudioPos()));
                 }
             }
             bool running = true;
@@ -812,17 +799,4 @@ namespace SpatialTheater
         }
     }
 
-    /// <summary>
-    /// v42.45: per-voice DSP live source. Sits at the front of the voice's filter chain (before
-    /// ChannelProcessor) and fills the audio buffer from the staudioin ring at the current audio
-    /// block time. No streamed clip, no preload bursts, no 700 ms safety margin.
-    /// </summary>
-    public class LiveDspSource : MonoBehaviour
-    {
-        public int channel; // 0..15 = capture channel, -1 = center (L+R)/2
-        void OnAudioFilterRead(float[] data, int channels)
-        {
-            LineInput.FillDspBlock(data, channels, channel);
-        }
-    }
 }
