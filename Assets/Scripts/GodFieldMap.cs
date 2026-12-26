@@ -441,8 +441,9 @@ namespace SpatialTheater
                 float[] sorted = (float[])dbVal.Clone();
                 System.Array.Sort(sorted);
                 hi = sorted[Mathf.Clamp(n * 98 / 100, 0, n - 1)];
-                lo = Mathf.Max(sorted[0], hi - j.rangeDb);
-                if (hi - lo < 1f) hi = lo + 1f;
+                // v42.43: lo is purely hi - rangeDb (was clamped by the field's minimum, which made the
+                // 强度范围 slider dead whenever the field spanned less than the slider value, e.g. 3 dB).
+                lo = hi - j.rangeDb;
                 RangeLine = string.Format("{0:0} ~ {1:0} dB", lo, hi);
             }
             else RangeLine = "0 ~ 100 %";
