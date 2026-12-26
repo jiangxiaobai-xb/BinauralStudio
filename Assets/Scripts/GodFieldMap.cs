@@ -181,9 +181,14 @@ namespace SpatialTheater
                 if (v == null || v.go == null || v.info == null || v.info.isLfe) continue;
                 if (v.muted) continue;
                 float gain = Mathf.Pow(10f, v.db / 20f);
-                float act = 0.2f;
+                // v42.50: no floor — a silent channel must not paint a hotspot near its speaker.
+                // Only channels that are actually sounding contribute (RMS gate at -70 dBFS).
+                float act = 0f;
                 if (playing && v.src != null && v.src.isPlaying)
-                    act = Mathf.Clamp01(0.15f + engine.ChannelRms(i) * 6f);
+                {
+                    float rms = engine.ChannelRms(i);
+                    act = rms > 0.000316f ? Mathf.Clamp01(rms * 10f) : 0f;
+                }
                 Src s;
                 s.pos = v.go.transform.position;
                 s.fwd = v.go.transform.forward;
