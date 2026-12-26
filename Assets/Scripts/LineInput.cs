@@ -25,7 +25,7 @@ namespace SpatialTheater
         // was 1200 ms startup + 200 ms scheduled lead -> now 150 ms + 50 ms. Jitter only shifts the
         // origin and cancels out in RenderBlock; kept as a safety margin below StartupFrames.
         const int JitterFrames = SampleRate * 50 / 1000;
-        const int StartupFrames = SampleRate * 150 / 1000;
+        const int StartupFrames = SampleRate * 300 / 1000;
         // shared playback clock: every live voice (L/R/C, or the 12 upmixed copies) reads the
         // same native frame position for a given played-sample count -> no comb phasing between copies.
         static long liveOrigin;
@@ -402,9 +402,17 @@ namespace SpatialTheater
         static readonly object blockLock = new object();
         static readonly BlockCache blockCache = new BlockCache();
         static float[] rawScratch = new float[0];
+        // v42.36 diagnostics (read from Update, written in audio callback; no logging in callback)
+        static long dgCb, dgHit, dgShort, dgTicks;
+        static long dgLagFrames, dgLagMin = long.MaxValue, dgLagMax = long.MinValue;
         static void RenderBlock(int session, long played, int n)
         {
-            if (blockCache.session == session && blockCache.played == played && blockCache.n == n) return;
+            if (blockCache.session == session && blockCache.played == played && blockCache.n == n)
+            {
+                dgCb++; dgHit++;
+                return;
+            }
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int capCh = Mathf.Clamp(liveCapCh, 1, 16);
             int stride = liveMulti ? capCh : 2;
             if (!liveMulti)
@@ -459,6 +467,13 @@ namespace SpatialTheater
                 }
             }
             livePeak = Mathf.Max(livePeak * 0.85f, peak);
+            dgCb++;
+            if (got < n) dgShort += (n - got);
+            long lag = total - target; // capture head minus read position (frames)
+            dgLagFrames += lag;
+            if (lag < dgLagMin) dgLagMin = lag;
+            if (lag > dgLagMax) dgLagMax = lag;
+            dgTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             blockCache.session = session;
             blockCache.played = played;
             blockCache.n = n;
@@ -511,9 +526,31 @@ namespace SpatialTheater
             return clip;
         }
 
+        float diagT;
         void Update()
         {
             if (!capturing) return;
+            diagT += Time.unscaledDeltaTime;
+            if (diagT >= 2f)
+            {
+                diagT = 0f;
+                long cb = System.Threading.Interlocked.Exchange(ref dgCb, 0);
+                long hit = System.Threading.Interlocked.Exchange(ref dgHit, 0);
+                long sh = System.Threading.Interlocked.Exchange(ref dgShort, 0);
+                long tk = System.Threading.Interlocked.Exchange(ref dgTicks, 0);
+                long lags = System.Threading.Interlocked.Exchange(ref dgLagFrames, 0);
+                long lmin = dgLagMin, lmax = dgLagMax; dgLagMin = long.MaxValue; dgLagMax = long.MinValue;
+                double freq = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (cb > 0)
+                {
+                    Debug.Log(string.Format(
+                        "[ST][Line] stat cb={0} hit={1} miss={2} short={3}f avgMs={4:F2} lag avg/min/max={5:F0}/{6:F0}/{7:F0}ms pos={8}",
+                        cb, hit, cb - hit, sh,
+                        (tk * freq) / Math.Max(1, (cb - hit)),
+                        lags / 48.0 / Math.Max(1, cb - hit), lmin / 48.0, lmax / 48.0,
+                        STAI_AudioPos()));
+                }
+            }
             bool running = true;
             try { running = STAI_IsRunning() != 0; } catch { running = true; }
             if (!running)
