@@ -25,7 +25,7 @@ namespace SpatialTheater
         // was 1200 ms startup + 200 ms scheduled lead -> now 150 ms + 50 ms. Jitter only shifts the
         // origin and cancels out in RenderBlock; kept as a safety margin below StartupFrames.
         const int JitterFrames = SampleRate * 50 / 1000;
-        const int StartupFrames = SampleRate * 300 / 1000;
+        const int StartupFrames = SampleRate * 700 / 1000;
         // shared playback clock: every live voice (L/R/C, or the 12 upmixed copies) reads the
         // same native frame position for a given played-sample count -> no comb phasing between copies.
         static long liveOrigin;
@@ -349,6 +349,7 @@ namespace SpatialTheater
         {
             capturing = false;
             liveSession++; // invalidate any in-flight PCM callbacks from the old clips
+            liveStates.Clear();
             if (nativeOk)
             {
                 try { STAI_Stop(); } catch { }
@@ -386,7 +387,12 @@ namespace SpatialTheater
             public int session;
             public long played;
             public float[] scratch = new float[0];
+            // v42.37 per-clip diagnostics (written from audio callback, read from Update)
+            public long lastPlayed;
+            public int lastN;
+            public long calls;
         }
+        static readonly List<LineChannelState> liveStates = new List<LineChannelState>();
 
         // v41.41: all 12 upmixed voices of the same live source used to read the ring, apply gain
         // and limit independently in every PCM callback (12x work + P/Invoke per audio block).
@@ -490,6 +496,7 @@ namespace SpatialTheater
         static AudioClip MakeClip(int channel)
         {
             var st = new LineChannelState { channel = channel, scratch = new float[1], session = liveSession };
+            liveStates.Add(st);
             var clip = AudioClip.Create("st_line_live_" + channel, LiveSamples, 1, SampleRate, true,
                 delegate(float[] data)
                 {
@@ -522,6 +529,7 @@ namespace SpatialTheater
                         else for (int z = 0; z < n; z++) data[z] = z < src.Length ? src[z] : 0f;
                     }
                     st.played += n;
+                    st.lastPlayed = st.played; st.lastN = n; st.calls++;
                 });
             return clip;
         }
@@ -529,6 +537,26 @@ namespace SpatialTheater
         float diagT;
         void Update()
         {
+            var ls = liveStates;
+            if (ls.Count > 0)
+            {
+                long pmin = long.MaxValue, pmax = long.MinValue, cmin = long.MaxValue, cmax = long.MinValue;
+                int n0 = 0; int nDiff = 0; bool firstN = true; int sess = ls[0].session;
+                for (int i = 0; i < ls.Count; i++)
+                {
+                    var s0 = ls[i];
+                    if (s0.session != sess) continue;
+                    if (s0.lastPlayed < pmin) pmin = s0.lastPlayed;
+                    if (s0.lastPlayed > pmax) pmax = s0.lastPlayed;
+                    if (s0.calls < cmin) cmin = s0.calls;
+                    if (s0.calls > cmax) cmax = s0.calls;
+                    if (firstN) { n0 = s0.lastN; firstN = false; }
+                    else if (s0.lastN != n0) nDiff++;
+                }
+                if (pmax >= pmin)
+                    Debug.Log(string.Format("[ST][Line] voices n={0} voices={1} calls={2}..{3} spread={4:F0}ms nDiff={5}",
+                        n0, ls.Count, cmin, cmax, (pmax - pmin) / 48.0, nDiff));
+            }
             if (!capturing) return;
             diagT += Time.unscaledDeltaTime;
             if (diagT >= 2f)
