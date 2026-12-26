@@ -1052,6 +1052,17 @@ namespace SpatialTheater
 
         public void Play()
         {
+            PlayWithLead(-1f);
+        }
+
+        /// <summary>v42.35: live line input uses a short scheduling lead (default 0.2 s is for files).</summary>
+        public void PlayLive(float leadSeconds)
+        {
+            PlayWithLead(leadSeconds);
+        }
+
+        void PlayWithLead(float leadOverride)
+        {
             if (!HasAny) return;
             if (state == State.Playing) return;
             if (store != null && !store.ReadyAt((long)(playhead * 48000f) + 2400))
@@ -1066,12 +1077,12 @@ namespace SpatialTheater
             if (state == State.Paused)
             {
                 SetPlayheadInternal(playhead);
-                StartScheduled(0.15f, "resume");
+                StartScheduled(leadOverride >= 0f ? leadOverride : 0.15f, "resume");
             }
             else
             {
                 SetPlayheadInternal(playhead);
-                StartScheduled(0.2f, "play");
+                StartScheduled(leadOverride >= 0f ? leadOverride : 0.2f, "play");
             }
         }
 

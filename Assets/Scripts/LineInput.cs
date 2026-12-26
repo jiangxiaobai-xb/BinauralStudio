@@ -21,10 +21,11 @@ namespace SpatialTheater
         static int liveSession;
         // jitter buffer: read from ~120 ms behind the capture head so WASAPI bursts,
         // the 2 ms poll sleep and Unity/device clock drift never cause underruns (crackle).
-        const int JitterFrames = SampleRate * 200 / 1000;
-        // v41.37: startup prefill — Unity's first streamed callbacks can ask for a large block
-        // (several hundred ms); wait for this much capture before starting, then play that far back.
-        const int StartupFrames = SampleRate * 1200 / 1000;
+        // v42.35 (min latency): total read lag behind the capture head = StartupFrames + play lead.
+        // was 1200 ms startup + 200 ms scheduled lead -> now 150 ms + 50 ms. Jitter only shifts the
+        // origin and cancels out in RenderBlock; kept as a safety margin below StartupFrames.
+        const int JitterFrames = SampleRate * 50 / 1000;
+        const int StartupFrames = SampleRate * 150 / 1000;
         // shared playback clock: every live voice (L/R/C, or the 12 upmixed copies) reads the
         // same native frame position for a given played-sample count -> no comb phasing between copies.
         static long liveOrigin;
@@ -77,6 +78,8 @@ namespace SpatialTheater
         static extern int STAI_DeviceChannels();
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         static extern int STAI_NativeMode();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        static extern int STAI_BufferMs();
 
         static LineInput inst;
         static int deviceIndex = -1;
@@ -327,12 +330,13 @@ namespace SpatialTheater
                 engine.normGain = 1f;
                 engine.ApplyAllVolumes();
                 if (!capturing || inst != this || mySession != liveSession) yield break;
-                engine.Play();
-                int dr = 0, dc = 0, nm = 0;
-                try { dr = STAI_DeviceRate(); dc = STAI_DeviceChannels(); nm = STAI_NativeMode(); } catch { }
+                engine.PlayLive(0.05f);
+                int dr = 0, dc = 0, nm = 0, bms = -1;
+                try { dr = STAI_DeviceRate(); dc = STAI_DeviceChannels(); nm = STAI_NativeMode(); bms = STAI_BufferMs(); } catch { }
                 Debug.Log("[ST][Line] started dev=" + device + " voices=" + engine.voices.Count +
                           " fmt=" + dr + "Hz/" + dc + "ch native=" + (nm != 0 ? "yes" : "no(win convert)") +
-                          " mode=" + (liveMulti ? ("multi/" + liveCapCh + "ch mask=0x" + capMask.ToString("X")) : "stereo"));
+                          " mode=" + (liveMulti ? ("multi/" + liveCapCh + "ch mask=0x" + capMask.ToString("X")) : "stereo") +
+                          " latency~" + (StartupFrames * 1000 / SampleRate + 50 + (bms > 0 ? bms : 0)) + "ms+audioBuf");
             }
             catch (Exception e)
             {
