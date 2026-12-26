@@ -83,6 +83,10 @@ CHANGELOG.md           release history
 使用说明.md             full user manual (Chinese)
 ```
 
+## Testing
+
+Test hardware and audio chain used for the subjective listening notes: [docs/TEST_DEVICES.md](docs/TEST_DEVICES.md) (built-in speakers · Beyerdynamic AVENTHO 300 · VB-Audio Virtual Cable 2ch/16ch).
+
 ## Third-party
 
 Steam Audio v4.8.1 (Apache-2.0, Valve) · FFmpeg n8.1.4 GPLv3 build (external binaries) · oadec v0.18.0 (GPLv3, external binary) · Unity 2022.3.
