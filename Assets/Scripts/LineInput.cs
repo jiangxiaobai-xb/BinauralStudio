@@ -48,8 +48,8 @@ namespace SpatialTheater
             get { return Array.IndexOf(Environment.GetCommandLineArgs(), "-stlinelegacy") < 0; }
         }
         const int LiveClipFrames = SampleRate / 2;             // must equal the clip length in AudioEngine.BuildVoices
-        const int LiveLeadFrames = SampleRate * 80 / 1000;     // v42.49: write cursor stays this far ahead of the playhead
-        const int LiveLatMinFrames = SampleRate * 140 / 1000;  // v42.49: minimum capture-to-playback latency target
+        const int LiveLeadFrames = SampleRate * 120 / 1000;    // v42.51: write cursor stays this far ahead of the playhead
+        const int LiveLatMinFrames = SampleRate * 160 / 1000;  // v42.51: minimum capture-to-playback latency target
         static int liveLatFrames = LiveLatMinFrames;          // capture-to-playback latency target (grows on glitches, decays back)
         static float lfLastGlitchT = -100f;
         static bool lfInit;
@@ -111,18 +111,19 @@ namespace SpatialTheater
             }
             int ahead = lfPos - p;
             if (ahead < 0) ahead += LiveClipFrames;
-            if (ahead < LiveLeadFrames / 2)
+            // v42.51: only a real hole (ahead near 0) counts as a glitch; a dip to 30 ms is harmless
+            if (ahead < SampleRate * 8 / 1000)
             {
                 // starved (hitch) or started late: realign slightly ahead and grow the latency a bit
                 lfGlitches++;
                 lfLastGlitchT = Time.unscaledTime;
                 lfPos = WrapClip(p + LiveLeadFrames);
                 lfStream = H + LiveLeadFrames - liveLatFrames;
-                if (liveLatFrames < SampleRate * 700 / 1000) liveLatFrames += SampleRate * 60 / 1000;
+                if (liveLatFrames < SampleRate * 500 / 1000) liveLatFrames += SampleRate * 30 / 1000;
                 ahead = LiveLeadFrames;
             }
             // v42.49: latency decay — no glitch for a while -> shave 5 ms back off
-            if (liveLatFrames > LiveLatMinFrames && Time.unscaledTime - lfLastGlitchT > 10f)
+            if (liveLatFrames > LiveLatMinFrames && Time.unscaledTime - lfLastGlitchT > 2f)
             {
                 liveLatFrames -= SampleRate * 5 / 1000;
                 if (liveLatFrames < LiveLatMinFrames) liveLatFrames = LiveLatMinFrames;
@@ -135,7 +136,7 @@ namespace SpatialTheater
 
             int need = LiveLeadFrames - ahead;
             if (need <= 0) return;
-            long avail = H - lfStream - SampleRate * 25 / 1000; // stay 25 ms behind the capture head
+            long avail = H - lfStream - SampleRate * 15 / 1000; // v42.51: stay 15 ms behind the capture head
             if (avail <= 0) return;
             int chunk = (int)Math.Min(need, Math.Min(avail, 4096));
             if (chunk <= 0) return;
